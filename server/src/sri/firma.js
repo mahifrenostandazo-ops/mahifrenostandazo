@@ -22,17 +22,37 @@ function abrirP12(p12Buffer, password) {
   } catch {
     throw new Error('No se pudo abrir el certificado: archivo inválido o contraseña incorrecta');
   }
+  const nombre = (b) => b.attributes?.friendlyName?.[0] || '';
   const keys = [
     ...(p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag] || []),
     ...(p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] || []),
-  ].map((b) => b.key).filter(Boolean);
-  const certs = (p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || []).map((b) => b.cert).filter(Boolean);
-  // Algunos .p12 traen varias llaves/certificados: se empareja por el módulo RSA.
-  for (const key of keys) {
-    const cert = certs.find((c) => c.publicKey?.n && c.publicKey.n.equals(key.n));
-    if (cert) return { key, cert };
+  ].filter((b) => b.key).map((b) => ({ key: b.key, nombre: nombre(b) }));
+  const certs = (p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || []).filter((b) => b.cert).map((b) => ({ cert: b.cert, nombre: nombre(b) }));
+  return elegirParFirma(keys, certs);
+}
+
+/**
+ * Empareja llave y certificado por el módulo RSA y elige el par de FIRMA.
+ * Los .p12 del Banco Central del Ecuador traen dos pares: "Decryption Key" (cifrado)
+ * y "Signing Key" (firma). El SRI exige la firma hecha con el certificado de firma.
+ */
+function elegirParFirma(keys, certs) {
+  const pares = [];
+  for (const k of keys) {
+    const c = certs.find((x) => x.cert.publicKey?.n && x.cert.publicKey.n.equals(k.key.n));
+    if (!c) continue;
+    const uso = c.cert.getExtension?.('keyUsage') || null;
+    let puntaje = 0;
+    if (/sign/i.test(k.nombre) || /sign/i.test(c.nombre)) puntaje += 4;
+    if (/decrypt|encrypt|cifra/i.test(k.nombre) || /decrypt|encrypt|cifra/i.test(c.nombre)) puntaje -= 4;
+    if (uso?.nonRepudiation) puntaje += 2;
+    if (uso?.digitalSignature) puntaje += 1;
+    if (uso && !uso.digitalSignature && !uso.nonRepudiation) puntaje -= 2;
+    pares.push({ key: k.key, cert: c.cert, puntaje });
   }
-  throw new Error('El certificado no contiene una llave privada con su certificado correspondiente');
+  if (!pares.length) throw new Error('El certificado no contiene una llave privada con su certificado correspondiente');
+  pares.sort((a, b) => b.puntaje - a.puntaje);
+  return { key: pares[0].key, cert: pares[0].cert };
 }
 
 function infoCertificado(cert) {
@@ -123,4 +143,4 @@ function firmarXml(xmlComprobante, { key, cert }, { fecha = new Date() } = {}) {
   return '<?xml version="1.0" encoding="UTF-8"?>\n' + xmlComprobante.slice(0, -cierre.length) + firma + cierre;
 }
 
-module.exports = { abrirP12, infoCertificado, firmarXml };
+module.exports = { abrirP12, elegirParFirma, infoCertificado, firmarXml };

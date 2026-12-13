@@ -105,6 +105,25 @@ test('firma XAdES-BES verificable de forma independiente (xml-crypto, C14N)', ()
   assert.equal(sig.getReferences().length, 3);
 });
 
+test('firma: con dos llaves (como el .p12 del Banco Central) elige la de firma', () => {
+  const forge = require('node-forge');
+  const { elegirParFirma } = require('../src/sri/firma');
+  const par = (usos) => {
+    const k = forge.pki.rsa.generateKeyPair(512);
+    const c = forge.pki.createCertificate();
+    c.publicKey = k.publicKey;
+    c.setExtensions([{ name: 'keyUsage', ...usos }]);
+    return { k, c };
+  };
+  const cifrado = par({ keyEncipherment: true, dataEncipherment: true });
+  const firma = par({ digitalSignature: true, nonRepudiation: true });
+  const keys = [{ key: cifrado.k.privateKey, nombre: 'Decryption Key' }, { key: firma.k.privateKey, nombre: 'Signing Key' }];
+  const certs = [{ cert: cifrado.c, nombre: '' }, { cert: firma.c, nombre: '' }];
+  assert.equal(elegirParFirma(keys, certs).cert, firma.c);
+  // Aunque no tengan nombres, decide por el uso de la llave.
+  assert.equal(elegirParFirma(keys.map((x) => ({ ...x, nombre: '' })), certs).cert, firma.c);
+});
+
 test('firma: contraseña incorrecta da error claro', () => {
   const { buffer } = p12DePrueba();
   assert.throws(() => abrirP12(buffer, 'mala'), /contraseña incorrecta/);
