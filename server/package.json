@@ -1,0 +1,38 @@
+{
+  "name": "mahifrenos-servidor",
+  "version": "1.0.0",
+  "description": "Servidor de facturación electrónica SRI - Mahifrenos Tandazo",
+  "main": "src/server.js",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/sri.test.js test/api.test.js",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "respaldo": "node scripts/respaldo.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^13.2.0",
+    "bwip-js": "^4.11.4",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "fast-xml-parser": "^5.12.1",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "knex": "^3.3.0",
+    "multer": "^2.5.0",
+    "node-forge": "^1.4.4",
+    "nodemailer": "^10.6.6",
+    "pdfkit": "^0.21.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "supertest": "^7.3.2",
+    "xml-crypto": "^6.4.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,111 @@
+'use strict';
+process.env.NODE_ENV = 'test';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { SignedXml } = require('xml-crypto');
+const { DOMParser } = require('@xmldom/xmldom');
+const { modulo11, generarClaveAcceso, claveValida } = require('../src/sri/claveAcceso');
+const { validarCedula, validarRuc, tipoIdentificacion } = require('../src/sri/identificacion');
+const { calcularFactura, xmlFactura } = require('../src/sri/factura');
+const { abrirP12, firmarXml } = require('../src/sri/firma');
+const { p12DePrueba, entradaFactura } = require('./helpers');
+
+test('módulo 11: ejemplo de la ficha técnica (41261533 -> 6)', () => {
+  assert.equal(modulo11('41261533'), 6);
+});
+
+test('clave de acceso: ejemplos de la ficha técnica son válidos', () => {
+  assert.ok(claveValida('0503201201176001321000110010030009900641234567814'));
+  assert.ok(claveValida('1702201205176001321000110010030001000011234567816'));
+});
+
+test('clave de acceso generada tiene 49 dígitos, estructura y verificador correctos', () => {
+  const c = generarClaveAcceso({ fechaEmision: '12/12/2026', codDoc: '01', ruc: '1710034065001', ambiente: 1, estab: '001', ptoEmi: '002', secuencial: 15, codigoNumerico: '12345678' });
+  assert.equal(c.length, 49);
+  assert.equal(c.slice(0, 8), '12122026');
+  assert.equal(c.slice(8, 10), '01');
+  assert.equal(c.slice(10, 23), '1710034065001');
+  assert.equal(c[23], '1');
+  assert.equal(c.slice(24, 30), '001002');
+  assert.equal(c.slice(30, 39), '000000015');
+  assert.equal(c.slice(39, 47), '12345678');
+  assert.equal(c[47], '1');
+  assert.ok(claveValida(c));
+});
+
+test('validación de cédula y RUC', () => {
+  assert.ok(validarCedula('1710034065'));
+  assert.ok(!validarCedula('1710034064'));
+  assert.ok(!validarCedula('9912345678'));
+  assert.ok(validarRuc('1710034065001'));
+  assert.ok(validarRuc('1760013210001')); // RUC del SRI (sociedad pública)
+  assert.ok(!validarRuc('1710034065000'));
+  assert.equal(tipoIdentificacion(''), '07');
+  assert.equal(tipoIdentificacion('1760013210001'), '04');
+  assert.equal(tipoIdentificacion('1710034065'), '05');
+});
+
+test('cálculo de factura: subtotales, IVA 15%, 0% y total', () => {
+  const { errores, datos } = calcularFactura(entradaFactura());
+  assert.deepEqual(errores, []);
+  // 2 x 18 = 36 - 1.80 = 34.20 (15%) ; 10.555 -> 10.56 (0%)
+  assert.equal(datos.totalSinImpuestos, 44.76);
+  assert.equal(datos.totalDescuento, 1.8);
+  const g15 = datos.totalConImpuestos.find((g) => g.codigoPorcentaje === '4');
+  assert.equal(g15.baseImponible, 34.2);
+  assert.equal(g15.valor, 5.13);
+  assert.equal(datos.importeTotal, 49.89);
+  assert.equal(datos.comprador.tipoIdentificacion, '05');
+});
+
+test('consumidor final no puede superar el límite vigente', () => {
+  const e = entradaFactura({ comprador: {} });
+  e.items[0].cantidad = 10;
+  const r = calcularFactura(e, { limiteConsumidorFinal: 50 });
+  assert.match(r.errores.join(' '), /consumidor final/);
+});
+
+test('rechaza datos inválidos', () => {
+  const r = calcularFactura({ comprador: { identificacion: '1234567890', razonSocial: 'X' }, items: [{ descripcion: '', cantidad: 0, precioUnitario: -1, ivaCodigo: '99' }] });
+  assert.ok(r.errores.length >= 4);
+});
+
+function facturaFirmada() {
+  const { datos } = calcularFactura(entradaFactura());
+  const emisor = { ruc: '1710034065001', razon_social: 'MAHIFRENOS TANDAZO', nombre_comercial: 'Mahifrenos', dir_matriz: 'Guayaquil', obligado_contabilidad: false, regimen: 'GENERAL' };
+  const clave = generarClaveAcceso({ fechaEmision: '12/12/2026', codDoc: '01', ruc: emisor.ruc, ambiente: 1, estab: '001', ptoEmi: '001', secuencial: 1 });
+  const xml = xmlFactura({ emisor, establecimiento: { codigo: '001', ptoEmi: '001', direccion: 'Av. Domingo Comín' }, ambiente: 1, claveAcceso: clave, secuencial: '000000001', fechaEmision: '12/12/2026', datos });
+  const { buffer, password } = p12DePrueba();
+  return { xml, firmado: firmarXml(xml, abrirP12(buffer, password)) };
+}
+
+test('XML de factura: estructura en el orden del esquema 1.1.0', () => {
+  const { xml } = facturaFirmada();
+  const orden = ['<infoTributaria>', '<ambiente>', '<tipoEmision>', '<razonSocial>', '<ruc>', '<claveAcceso>', '<codDoc>', '<estab>', '<ptoEmi>', '<secuencial>', '<dirMatriz>',
+    '<infoFactura>', '<fechaEmision>', '<obligadoContabilidad>', '<tipoIdentificacionComprador>', '<razonSocialComprador>', '<identificacionComprador>',
+    '<totalSinImpuestos>', '<totalDescuento>', '<totalConImpuestos>', '<propina>', '<importeTotal>', '<moneda>', '<pagos>', '<detalles>', '<infoAdicional>'];
+  let pos = -1;
+  for (const t of orden) { const p = xml.indexOf(t); assert.ok(p > pos, `orden incorrecto en ${t}`); pos = p; }
+  assert.match(xml, /Juan Pérez &amp; Hijos &lt;Taller&gt;/);
+  assert.match(xml, /<cantidad>2.00<\/cantidad><precioUnitario>18.00<\/precioUnitario>/);
+  assert.match(xml, /<precioUnitario>10.555<\/precioUnitario>/);
+});
+
+test('firma XAdES-BES verificable de forma independiente (xml-crypto, C14N)', () => {
+  const { firmado } = facturaFirmada();
+  assert.ok(firmado.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  const doc = new DOMParser().parseFromString(firmado, 'text/xml');
+  const sigNode = doc.getElementsByTagNameNS('http://www.w3.org/2000/09/xmldsig#', 'Signature')[0];
+  const { cert } = p12DePrueba();
+  const pem = require('node-forge').pki.certificateToPem(cert);
+  const sig = new SignedXml({ publicCert: pem, getCertFromKeyInfo: () => null });
+  sig.loadSignature(sigNode);
+  const ok = sig.checkSignature(firmado);
+  assert.ok(ok, 'La firma o algún digest no verifica');
+  assert.equal(sig.getReferences().length, 3);
+});
+
+test('firma: contraseña incorrecta da error claro', () => {
+  const { buffer } = p12DePrueba();
+  assert.throws(() => abrirP12(buffer, 'mala'), /contraseña incorrecta/);
+});

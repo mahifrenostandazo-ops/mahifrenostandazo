@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mahifrenos Tandazo</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<style>
+:root{color-scheme:light;--bg:#eef0f1;--sf:#fff;--tx:#1d2125;--mu:#69727a;--bd:#d5d9dc;--ac:#c4301c;--ok:#1f7a45;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#14171a;--sf:#1e2226;--tx:#e8ebed;--mu:#9aa4ab;--bd:#343b41;--ac:#ef5a43;--ok:#4cc27e}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#14171a;--sf:#1e2226;--tx:#e8ebed;--mu:#9aa4ab;--bd:#343b41;--ac:#ef5a43;--ok:#4cc27e}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--tx);font-family:Barlow,system-ui,Arial,sans-serif}
+h1,h2,h3,.hd{font-family:'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:.01em}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:6px;padding:14px}
+.inp{background:var(--sf);color:var(--tx);border:1px solid var(--bd);border-radius:4px;padding:7px 9px;width:100%;font:inherit}
+.inp:focus,.btn:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.btn{background:var(--ac);color:#fff;border:0;border-radius:4px;padding:7px 13px;font-weight:600;cursor:pointer;font:inherit;font-weight:600}
+.btn.g{background:transparent;color:var(--tx);border:1px solid var(--bd)}.btn.s{padding:3px 8px;font-size:13px}
+.tb{width:100%;border-collapse:collapse;font-size:14px}.tb th{text-align:left;color:var(--mu);font-weight:500;border-bottom:1px solid var(--bd);padding:6px}.tb td{padding:6px;border-bottom:1px solid var(--bd)}
+.nav{display:block;width:100%;text-align:left;padding:9px 14px;color:#c9cfd4;background:none;border:0;border-left:3px solid transparent;cursor:pointer;font:inherit}
+.nav.on{background:#2b3036;color:#fff;border-left-color:#ef5a43}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:50;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:20px}
+.rc{background:#fff;color:#000;padding:14px;font-family:Arial,sans-serif;font-size:12px}
+.rc table{width:100%;border-collapse:collapse}.rc td,.rc th{padding:2px 3px;text-align:left}
+@media print{body *{visibility:hidden}.pa,.pa *{visibility:visible}.pa{position:absolute!important;left:0;top:0;width:100%}.ov{position:static;background:none;padding:0}.np{display:none!important}}
+</style></head>
+<body><div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useMemo,useRef}=React;
+const LOGO='/logo.png';
+const uid=()=>Math.random().toString(36).slice(2,9),$=n=>'$'+(+n||0).toFixed(2),now=()=>new Date().toISOString(),dt=s=>new Date(s).toLocaleString('es-EC');
+const dayKey=s=>new Date(s).toDateString();
+// Base inicial vacía (sin datos ficticios). Los datos viven en el servidor.
+const seed=()=>({
+ config:{name:'Mahifrenos Tandazo',ruc:'',addr:'',tel:'',foot:'Gracias por su compra.',logo:LOGO},
+ products:[],
+ clients:[{id:'c0',name:'Consumidor Final',ci:'9999999999999',tel:'',addr:'',email:'',freq:false,disc:0}],
+ docs:[],moves:[],closings:[],seq:{venta:1,proforma:1},
+ cash:{open:false,openAmt:0,movs:[]}
+});
+const norm=d=>{d={...seed(),...(d||{})};delete d.users;delete d.audit;if(!d.config.logo)d.config.logo=LOGO;d.clients=d.clients.map(c=>c.id==='c0'?{...c,ci:'9999999999999'}:c);return d};
+// ---- Comunicación con el servidor (el token de sesión vive solo en esta pestaña)
+const api=async(path,opt={})=>{const t=sessionStorage.getItem('mht_tok'),fd=opt.body instanceof FormData;
+ const h={...(opt.body&&!fd?{'Content-Type':'application/json'}:{}),...(t?{Authorization:'Bearer '+t}:{})};
+ let r;try{r=await fetch('/api'+path,{...opt,headers:h,body:opt.body&&!fd?JSON.stringify(opt.body):opt.body})}catch(e){const x=new Error('Sin conexión con el servidor');x.red=true;throw x}
+ if(r.status===401&&path!=='/auth/login'){sessionStorage.removeItem('mht_tok');location.reload()}
+ const data=(r.headers.get('content-type')||'').includes('json')?await r.json():await r.blob();
+ if(!r.ok){const e=new Error(data.error||'Error del servidor');e.status=r.status;e.detalles=data.detalles;throw e}return data};
+const errMsg=e=>e.message+(e.detalles?'\n• '+e.detalles.join('\n• '):'');
+const abrirArchivo=async(path,nombre)=>{try{const u=URL.createObjectURL(await api(path));if(nombre){const a=document.createElement('a');a.href=u;a.download=nombre;a.click()}else window.open(u,'_blank')}catch(e){alert(errMsg(e))}};
+const auditar=texto=>api('/auditoria',{method:'POST',body:{texto}}).catch(()=>{});
+const nuevaClave=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9-]/g,'');
+// ---- Catálogos SRI (ficha técnica offline v2.34, tablas 17 y 24)
+const IVA={'4':{t:15,n:'IVA 15%'},'0':{t:0,n:'IVA 0%'},'5':{t:5,n:'IVA 5%'},'6':{t:0,n:'No objeto de IVA'},'7':{t:0,n:'Exento de IVA'}};
+const PAGOS={Efectivo:'01',Transferencia:'20','Tarjeta de débito':'16','Tarjeta de crédito':'19'};
+const ESTADOS={AUTORIZADO:['Autorizada','var(--ok)'],FIRMADO:['Firmada, por enviar','#b7791f'],RECIBIDA:['Recibida por el SRI','#b7791f'],EN_PROCESO:['En proceso en el SRI','#b7791f'],ERROR_ENVIO:['Pendiente (sin conexión)','#b7791f'],DEVUELTA:['Devuelta por el SRI','var(--ac)'],NO_AUTORIZADO:['No autorizada','var(--ac)']};
+const PEND=['FIRMADO','RECIBIDA','EN_PROCESO','ERROR_ENVIO'];
+const Estado=({e})=>{const [t,c]=ESTADOS[e]||[e||'—','inherit'];return <b style={{color:c}}>{t}</b>};
+const r2=n=>Math.round((+n+Number.EPSILON)*100)/100;
+const idValida=ci=>{ci=String(ci||'').trim();if(ci==='9999999999999')return true;if(/^\d{10}$/.test(ci)||/^\d{13}$/.test(ci)){const p=+ci.slice(0,2);return (p>=1&&p<=24)||p===30}return /^[A-Za-z0-9-]{3,20}$/.test(ci)};
+const csvOut=(name,rows)=>{const t=rows.map(r=>r.map(c=>'"'+String(c??'').replace(/"/g,'""')+'"').join(',')).join('\n');try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download=name+'.csv';a.click()}catch(e){}try{navigator.clipboard.writeText(t)}catch(e){}alert('CSV generado (también copiado al portapapeles para pegar en Excel).')};
+// Mismo cálculo que el servidor: descuento e IVA por línea, IVA total agrupado por tarifa.
+const totals=(lines,disc)=>{let sub=0,dsc=0;const g={};
+ lines.forEach(l=>{const b=r2(l.qty*l.price),d=r2(b*disc/100),c=l.iva||'4';sub=r2(sub+b);dsc=r2(dsc+d);g[c]=r2((g[c]||0)+b-d)});
+ const base=r2(sub-dsc),tax=r2(Object.entries(g).reduce((a,[c,v])=>a+r2(v*(IVA[c]?.t||0)/100),0));return{sub,dsc,base,tax,total:r2(base+tax)}};
+
+function Receipt({d,cfg,fmt}){const w=fmt==='ticket'?'80mm':'100%';
+ return <div className="rc pa" style={{width:w,maxWidth:'100%',margin:'0 auto'}}>
+ <div style={{textAlign:'center'}}>{cfg.logo&&<img src={cfg.logo} style={{maxHeight:80,maxWidth:'100%',margin:'0 auto 4px'}}/>}<b style={{fontSize:15}}>{cfg.name}</b><div>RUC: {cfg.ruc}</div><div>{cfg.addr}</div><div>Tel: {cfg.tel}</div></div>
+ <hr/><div><b>{d.type==='proforma'?'PROFORMA':d.fe?'FACTURA No.':'NOTA DE VENTA'} {d.num}</b>{d.status==='anulada'&&<b style={{color:'red'}}> — ANULADA</b>}</div>
+ {d.fe&&<div style={{fontSize:10,wordBreak:'break-all'}}>Clave de acceso / autorización: {d.fe.clave}<br/>Estado SRI: {(ESTADOS[d.fe.estado]||[d.fe.estado])[0]}</div>}
+ <div>Fecha: {dt(d.date)}</div><div>Cliente: {d.clientName}</div><div>Atendió: {d.user}</div>
+ <table style={{marginTop:6}}><thead><tr><th>Cant</th><th>Descripción</th><th style={{textAlign:'right'}}>P.U.</th><th style={{textAlign:'right'}}>Total</th></tr></thead>
+ <tbody>{d.lines.map((l,i)=><tr key={i}><td>{l.qty}</td><td>{l.name}</td><td style={{textAlign:'right'}}>{$(l.price)}</td><td style={{textAlign:'right'}}>{$(l.qty*l.price)}</td></tr>)}</tbody></table>
+ <hr/><div style={{textAlign:'right'}}>Subtotal: {$(d.sub)}<br/>Descuento ({d.disc}%): -{$(d.dsc)}<br/>IVA{d.ivaPct!=null?` (${d.ivaPct}%)`:''}: {$(d.tax)}<br/><b style={{fontSize:14}}>TOTAL: {$(d.total)}</b>{d.type==='venta'&&<><br/>Pago: {d.pay}</>}</div>
+ {d.fe&&<div style={{textAlign:'center',fontSize:10}}>Comprobante interno. La representación oficial es el RIDE (PDF) de la factura electrónica.</div>}
+ <hr/><div style={{textAlign:'center'}}>{cfg.foot}</div></div>}
+
+function AccionesFE({fe}){
+ const enviar=async()=>{const m=prompt('Correo del cliente (vacío = el registrado):','');if(m===null)return;try{await api('/comprobantes/'+fe.id+'/email',{method:'POST',body:m.trim()?{email:m.trim()}:{}});alert('Factura enviada por correo.')}catch(e){alert(errMsg(e))}};
+ return <><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/ride')}>📄 RIDE (PDF)</button><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/xml',fe.clave+'.xml')}>⬇ XML</button>{fe.estado==='AUTORIZADO'&&<button className="btn g" onClick={enviar}>✉ Enviar por correo</button>}</>}
+
+function Preview({d,cfg,close}){const [fmt,setFmt]=useState('ticket');
+ return <div className="ov"><div style={{maxWidth:520,width:'100%'}}>
+ <div className="np card" style={{display:'flex',gap:8,marginBottom:8,flexWrap:'wrap'}}>
+ <select className="inp" style={{width:'auto'}} value={fmt} onChange={e=>setFmt(e.target.value)}><option value="ticket">Ticket 80 mm</option><option value="a4">A4</option></select>
+ <button className="btn" onClick={()=>window.print()}>🖨 Imprimir</button>{d.fe&&<AccionesFE fe={d.fe}/>}<button className="btn g" onClick={close}>Cerrar</button></div>
+ <Receipt d={d} cfg={cfg} fmt={fmt}/></div></div>}
+
+const Field=({l,children})=><label className="block text-sm"><span style={{color:'var(--mu)'}}>{l}</span>{children}</label>;
+
+// Puntos de emisión configurados (el elegido se recuerda en este equipo).
+function usePuntos(){const [ps,setPs]=useState([]),[p,setP]=useState(localStorage.getItem('mht_punto')||'');
+ useEffect(()=>{api('/sri/config').then(c=>{const es=Object.fromEntries(c.establecimientos.map(e=>[e.id,e]));
+  const l=c.puntos.filter(x=>x.activo&&es[x.establecimiento_id]?.activo).map(x=>({id:String(x.id),nombre:es[x.establecimiento_id].codigo+'-'+x.codigo+(x.descripcion?' · '+x.descripcion:'')}));
+  setPs(l);setP(v=>l.some(x=>x.id===v)?v:(l[0]?.id||''))}).catch(()=>{})},[]);
+ return [ps,p,v=>{setP(v);localStorage.setItem('mht_punto',v)}]}
+
+// Emite la factura electrónica en el servidor (firma + envío al SRI) y luego aplica stock y caja.
+async function facturar(db,doc,user,idem,puntoId){
+ if(!puntoId)throw new Error('Configura un establecimiento y punto de emisión en Configuración → Facturación electrónica.');
+ const chk=sell(db,doc,user);if(chk.err)throw new Error(chk.err);
+ const cl=db.clients.find(c=>c.id===doc.clientId)||db.clients[0];
+ if(!idValida(cl.ci))throw new Error('La cédula/RUC del cliente "'+cl.name+'" no es válida. Corrígela en Clientes.');
+ const entrada={comprador:{identificacion:cl.ci,razonSocial:cl.name,direccion:cl.addr,email:cl.email,telefono:cl.tel},
+  items:doc.lines.map(l=>({codigo:l.code||'',descripcion:l.name,cantidad:l.qty,precioUnitario:l.price,descuento:r2(r2(l.qty*l.price)*(doc.disc||0)/100),ivaCodigo:l.iva||'4'})),
+  pagos:[{formaPago:PAGOS[doc.pay]||'01'}]};
+ const c=await api('/comprobantes/facturas',{method:'POST',body:{entrada,puntoEmisionId:+puntoId,idempotencyKey:idem,refLocal:doc.id}});
+ const d2={...doc,num:c.numero,total:c.importe_total,fe:{id:c.id,numero:c.numero,clave:c.clave_acceso,estado:c.estado}};
+ return {db:sell(db,d2,user).db,doc:d2,c}}
+const avisoSri=c=>{if(c.estado==='AUTORIZADO')return;const m=(c.mensajes||[]).map(x=>'• '+x.mensaje+(x.informacionAdicional?' — '+x.informacionAdicional:'')).join('\n');
+ alert(PEND.includes(c.estado)?'La factura '+c.numero+' quedó PENDIENTE de autorización ('+(ESTADOS[c.estado]||[c.estado])[0]+'). El sistema reintentará automáticamente; no la entregues como autorizada hasta que cambie a "Autorizada".':'El SRI NO autorizó la factura '+c.numero+':\n'+m+'\n\nUn administrador debe corregirla y reenviarla desde "Comprobantes SRI".')};
+
+function DocForm({kind,db,setDb,user,edit,done,log}){
+ const cfg=db.config;
+ const [puntos,punto,setPunto]=usePuntos(),[busy,setBusy]=useState(false),[idem]=useState(nuevaClave);
+ const [cid,setCid]=useState(edit?.clientId||'c0');
+ const [lines,setLines]=useState(edit?.lines||[]);
+ const [disc,setDisc]=useState(edit?.disc||0);
+ const [pay,setPay]=useState('Efectivo');
+ const [q,setQ]=useState('');
+ const cl=db.clients.find(c=>c.id===cid)||db.clients[0];
+ const pickClient=id=>{setCid(id);const c=db.clients.find(x=>x.id===id);if(c?.freq)setDisc(c.disc);else if(!edit)setDisc(0)};
+ const found=q.length>0?db.products.filter(p=>(p.name+p.code).toLowerCase().includes(q.toLowerCase())).slice(0,6):[];
+ const add=p=>{setLines(ls=>{const i=ls.findIndex(l=>l.pid===p.id);if(i>=0)return ls.map((l,j)=>j===i?{...l,qty:l.qty+1}:l);return[...ls,{pid:p.id,code:p.code,name:p.name,qty:1,price:p.price,cost:p.cost,iva:p.iva||'4'}]});setQ('')};
+ const onEnter=e=>{if(e.key==='Enter'){const p=db.products.find(x=>x.code===q)||found[0];if(p)add(p)}};
+ const t=totals(lines,+disc||0);
+ const setL=(i,k,v)=>setLines(ls=>ls.map((l,j)=>j===i?{...l,[k]:Math.max(0,+v)}:l));
+ const save=async()=>{
+  if(!lines.length)return alert('Agrega al menos un producto.');
+  if(lines.some(l=>!(l.qty>0)))return alert('Las cantidades deben ser mayores a 0.');
+  if(!(+disc>=0&&+disc<=100))return alert('Descuento inválido.');
+  if(kind==='venta'&&!db.cash.open)return alert('Abre la caja antes de vender.');
+  let nd={...db};const base={type:kind,clientId:cl.id,clientName:cl.name,lines,disc:+disc||0,...t,pay,user:user.name};
+  if(kind==='venta'&&!edit){setBusy(true);
+   try{const r=await facturar(db,{id:uid(),date:now(),status:'activa',...base},user,idem,punto);nd={...r.db,docs:[r.doc,...r.db.docs]};
+    log(nd,'Factura '+r.doc.num+' '+$(r.doc.total)+' — '+r.c.estado);setDb(nd);avisoSri(r.c);done(r.doc)}
+   catch(e){alert(errMsg(e))}finally{setBusy(false)}return}
+  let doc;
+  if(edit){doc={...edit,...base};nd.docs=db.docs.map(d=>d.id===edit.id?doc:d)}
+  else{const n=db.seq[kind];doc={id:uid(),num:(kind==='venta'?'NV-':'PF-')+String(n).padStart(4,'0'),date:now(),status:'activa',...base};nd.docs=[doc,...db.docs];nd.seq={...db.seq,[kind]:n+1}}
+  if(kind==='venta'){const r=sell(nd,doc,user);if(r.err)return alert(r.err);nd=r.db}
+  log(nd,(kind==='venta'?'Venta ':'Proforma ')+doc.num+' '+$(doc.total));setDb(nd);done(doc)};
+ return <div className="card"><h3 className="text-xl mb-2">{edit?'Editar ':'Nueva '}{kind==='venta'?'factura electrónica':'proforma'}</h3>
+ {kind==='venta'&&(puntos.length?puntos.length>1&&<div className="mb-2" style={{maxWidth:320}}><Field l="Punto de emisión"><select className="inp" value={punto} onChange={e=>setPunto(e.target.value)}>{puntos.map(x=><option key={x.id} value={x.id}>{x.nombre}</option>)}</select></Field></div>
+  :<div className="card mb-2" style={{borderColor:'var(--ac)'}}>Para facturar, un administrador debe configurar el emisor, el certificado de firma y un punto de emisión en Configuración.</div>)}
+ <div className="grid md:grid-cols-2 gap-3">
+ <Field l="Cliente"><select className="inp" value={cid} onChange={e=>pickClient(e.target.value)}>{db.clients.map(c=><option key={c.id} value={c.id}>{c.name}{c.freq?` (frecuente ${c.disc}%)`:''}</option>)}</select></Field>
+ <div style={{position:'relative'}}><Field l="Buscar producto (nombre o código de barras, Enter para agregar)"><input className="inp" value={q} onChange={e=>setQ(e.target.value)} onKeyDown={onEnter} placeholder="Ej. pastillas o 7701"/></Field>
+ {found.length>0&&<div className="card" style={{position:'absolute',zIndex:5,left:0,right:0,padding:4}}>{found.map(p=><div key={p.id} onClick={()=>add(p)} className="p-2 cursor-pointer flex justify-between"><span>{p.name}</span><span>{$(p.price)} · stock {p.stock}</span></div>)}</div>}</div></div>
+ <div className="overflow-x-auto mt-3"><table className="tb"><thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Total</th><th></th></tr></thead><tbody>
+ {lines.map((l,i)=><tr key={i}><td>{l.name}</td><td><input type="number" className="inp" style={{width:70}} value={l.qty} onChange={e=>setL(i,'qty',e.target.value)}/></td><td><input type="number" step="0.01" className="inp" style={{width:90}} value={l.price} onChange={e=>setL(i,'price',e.target.value)}/></td><td>{$(l.qty*l.price)}</td><td><button className="btn g s" onClick={()=>setLines(ls=>ls.filter((_,j)=>j!==i))}>✕</button></td></tr>)}
+ {!lines.length&&<tr><td colSpan="5" style={{color:'var(--mu)'}}>Busca un producto para empezar.</td></tr>}</tbody></table></div>
+ <div className="grid md:grid-cols-3 gap-3 mt-3">
+ <Field l="Descuento %"><input type="number" className="inp" value={disc} onChange={e=>setDisc(e.target.value)}/></Field>
+ {kind==='venta'&&<Field l="Forma de pago"><select className="inp" value={pay} onChange={e=>setPay(e.target.value)}>{Object.keys(PAGOS).map(k=><option key={k}>{k}</option>)}</select></Field>}
+ <div className="text-right">Subtotal {$(t.sub)} · Desc. -{$(t.dsc)} · IVA {$(t.tax)}<div className="hd text-3xl">{$(t.total)}</div></div></div>
+ <div className="flex gap-2 mt-3"><button className="btn" disabled={busy} onClick={save}>{busy?'Firmando y enviando al SRI…':kind==='venta'?'Cobrar y emitir factura':'Guardar proforma'}</button><button className="btn g" onClick={()=>done(null)}>Cancelar</button></div></div>}
+
+function sell(db,doc,user){
+ for(const l of doc.lines){const p=db.products.find(x=>x.id===l.pid);if(!p||p.stock<l.qty)return{err:'Stock insuficiente: '+l.name}}
+ let products=db.products,moves=[...db.moves];
+ for(const l of doc.lines){products=products.map(p=>p.id===l.pid?{...p,stock:p.stock-l.qty}:p);const st=products.find(p=>p.id===l.pid).stock;moves.unshift({id:uid(),date:now(),pid:l.pid,name:l.name,type:'Venta '+doc.num,qty:-l.qty,stock:st,user:user.name})}
+ const cm={id:uid(),date:now(),type:'venta',desc:'Venta '+doc.num+' ('+doc.pay+')',amt:doc.total,cash:doc.pay==='Efectivo',user:user.name};
+ return{db:{...db,products,moves,cash:{...db.cash,movs:[cm,...db.cash.movs]}}}}
+
+function Sales({kind,db,setDb,user,log,setPrev}){
+ const [mode,setMode]=useState('list'),[edit,setEdit]=useState(null),[q,setQ]=useState('');
+ const list=db.docs.filter(d=>d.type===kind&&(d.num+d.clientName).toLowerCase().includes(q.toLowerCase()));
+ const [est,setEst]=useState({}),[puntos,punto]=usePuntos();
+ // Estado actualizado de las facturas electrónicas (cada 15 s).
+ useEffect(()=>{if(kind!=='venta')return;const ids=db.docs.filter(d=>d.fe).slice(0,100).map(d=>d.id);if(!ids.length)return;let vivo=true;
+  const f=()=>api('/comprobantes?ref='+ids.join(',')).then(l=>{if(vivo)setEst(Object.fromEntries(l.map(c=>[c.ref_local,c])))}).catch(()=>{});
+  f();const t=setInterval(f,15000);return()=>{vivo=false;clearInterval(t)}},[kind,db.docs.length]);
+ const feDe=d=>d.fe&&{...d.fe,estado:est[d.id]?.estado||d.fe.estado};
+ const reintentar=async d=>{const fe=feDe(d);try{const c=await api('/comprobantes/'+fe.id+(PEND.includes(fe.estado)?'/procesar':'/corregir'),{method:'POST',body:{}});
+  setEst(e=>({...e,[d.id]:c}));c.estado==='AUTORIZADO'?alert('Factura '+c.numero+' autorizada por el SRI.'):avisoSri(c)}catch(e){alert(errMsg(e))}};
+ const anular=d=>{
+  if(d.fe&&!confirm('Esta es una factura electrónica.\n\nUna factura AUTORIZADA no se anula en este sistema: la anulación se solicita en SRI en Línea (Anulación de comprobantes electrónicos) y el cliente debe aceptarla. Las facturas a consumidor final ya no se pueden anular desde 2026; en ese caso corresponde una nota de crédito.\n\n¿La anulación ya fue aceptada en el SRI y quieres registrarla aquí? (devuelve el stock y registra el movimiento de caja)'))return;
+  const m=prompt('Motivo de anulación (obligatorio):');if(!m||!m.trim())return alert('El motivo es obligatorio.');
+  let products=db.products,moves=[...db.moves];
+  d.lines.forEach(l=>{products=products.map(p=>p.id===l.pid?{...p,stock:p.stock+l.qty}:p);moves.unshift({id:uid(),date:now(),pid:l.pid,name:l.name,type:'Anulación '+d.num,qty:l.qty,stock:products.find(p=>p.id===l.pid).stock,user:user.name})});
+  const cm={id:uid(),date:now(),type:'anulacion',desc:'Anulación '+d.num+': '+m,amt:-d.total,cash:d.pay==='Efectivo',user:user.name};
+  const nd={...db,products,moves,docs:db.docs.map(x=>x.id===d.id?{...x,status:'anulada',reason:m}:x),cash:{...db.cash,movs:db.cash.open?[cm,...db.cash.movs]:db.cash.movs}};
+  log(nd,'ANULÓ '+d.num+' — '+m);setDb(nd)};
+ const [conv,setConv]=useState(null);
+ const convert=async d=>{if(!db.cash.open)return alert('Abre la caja primero.');if(!confirm('¿Emitir factura electrónica a partir de la proforma '+d.num+'?'))return;
+  setConv(d.id);
+  try{const r=await facturar(db,{...d,id:uid(),type:'venta',date:now(),pay:'Efectivo',user:user.name,status:'activa',from:d.num},user,'conv-'+d.id,punto);
+   const nd={...r.db,docs:[r.doc,...r.db.docs.map(x=>x.id===d.id?{...x,status:'convertida'}:x)]};log(nd,'Convirtió '+d.num+' en factura '+r.doc.num+' — '+r.c.estado);setDb(nd);avisoSri(r.c);setPrev(r.doc)}
+  catch(e){alert(errMsg(e))}finally{setConv(null)}};
+ if(mode==='form')return <DocForm {...{kind,db,setDb,user,log,edit}} done={d=>{setMode('list');setEdit(null);if(d&&kind==='venta')setPrev(d)}}/>;
+ return <div><div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:300}} placeholder="Buscar por número o cliente" value={q} onChange={e=>setQ(e.target.value)}/><button className="btn" onClick={()=>{setEdit(null);setMode('form')}}>+ {kind==='venta'?'Nueva factura':'Nueva proforma'}</button></div>
+ <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Estado</th>{kind==='venta'&&<th>SRI</th>}<th></th></tr></thead><tbody>
+ {list.map(d=>{const fe=feDe(d);return <tr key={d.id}><td>{d.num}</td><td>{dt(d.date)}</td><td>{d.clientName}</td><td>{$(d.total)}</td><td style={{color:d.status==='anulada'?'var(--ac)':'inherit'}}>{d.status}{d.reason&&` (${d.reason})`}</td>
+ {kind==='venta'&&<td>{fe?<Estado e={fe.estado}/>:<span style={{color:'var(--mu)'}}>Nota interna (anterior)</span>}</td>}
+ <td className="whitespace-nowrap"><button className="btn g s" onClick={()=>setPrev({...d,fe})}>Ver/Imprimir</button>{' '}
+ {fe&&<button className="btn g s" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/ride')}>RIDE</button>}{' '}
+ {fe&&fe.estado!=='AUTORIZADO'&&<button className="btn g s" onClick={()=>reintentar(d)}>{PEND.includes(fe.estado)?'Consultar SRI':'Reenviar'}</button>}{' '}
+ {kind==='proforma'&&d.status==='activa'&&<><button className="btn g s" onClick={()=>{setEdit(d);setMode('form')}}>Editar</button> <button className="btn s" disabled={conv===d.id} onClick={()=>convert(d)}>{conv===d.id?'Enviando al SRI…':'Convertir en factura'}</button></>}
+ {kind==='venta'&&d.status==='activa'&&<button className="btn s" onClick={()=>anular(d)}>{fe?'Registrar anulación':'Anular'}</button>}</td></tr>})}
+ {!list.length&&<tr><td colSpan="7" style={{color:'var(--mu)'}}>Aún no hay registros.</td></tr>}</tbody></table></div></div>}
+
+function Products({db,setDb,log}){
+ const [q,setQ]=useState(''),[cat,setCat]=useState(''),[f,setF]=useState(null);
+ const cats=[...new Set(db.products.map(p=>p.cat))];
+ const list=db.products.filter(p=>(p.name+p.code).toLowerCase().includes(q.toLowerCase())&&(!cat||p.cat===cat));
+ const save=()=>{if(!f.name)return alert('Nombre requerido');if(!(+f.price>=0))return alert('Precio de venta inválido');const p={...f,iva:f.iva||'4',cost:+f.cost||0,price:+f.price||0,stock:+f.stock||0,min:+f.min||0};
+  const nd={...db,products:f.id?db.products.map(x=>x.id===f.id?p:x):[...db.products,{...p,id:uid()}]};log(nd,(f.id?'Editó':'Creó')+' producto '+p.name);setDb(nd);setF(null)};
+ const del=p=>{if(!confirm('¿Eliminar '+p.name+'?'))return;const nd={...db,products:db.products.filter(x=>x.id!==p.id)};log(nd,'Eliminó producto '+p.name);setDb(nd)};
+ const K=[['code','Código de barras'],['name','Nombre'],['cat','Categoría'],['cost','Precio compra'],['price','Precio venta'],['stock','Stock actual'],['min','Stock mínimo']];
+ return <div><div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:260}} placeholder="Buscar" value={q} onChange={e=>setQ(e.target.value)}/><select className="inp" style={{maxWidth:180}} value={cat} onChange={e=>setCat(e.target.value)}><option value="">Todas las categorías</option>{cats.map(c=><option key={c}>{c}</option>)}</select><button className="btn" onClick={()=>setF({code:'',name:'',cat:'',cost:'',price:'',stock:'',min:'',iva:'4'})}>+ Nuevo producto</button></div>
+ {f&&<div className="card mb-3"><div className="grid md:grid-cols-4 gap-2">{K.map(([k,l])=><Field key={k} l={l}><input className="inp" type={['cost','price','stock','min'].includes(k)?'number':'text'} value={f[k]} onChange={e=>setF({...f,[k]:e.target.value})}/></Field>)}
+ <Field l="Tarifa de IVA (precio de venta sin IVA)"><select className="inp" value={f.iva||'4'} onChange={e=>setF({...f,iva:e.target.value})}>{Object.entries(IVA).map(([k,v])=><option key={k} value={k}>{v.n}</option>)}</select></Field></div><div className="flex gap-2 mt-3"><button className="btn" onClick={save}>Guardar producto</button><button className="btn g" onClick={()=>setF(null)}>Cancelar</button></div></div>}
+ <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Compra</th><th>Venta</th><th>IVA</th><th>Stock</th><th></th></tr></thead><tbody>
+ {list.map(p=><tr key={p.id}><td>{p.code}</td><td>{p.name}</td><td>{p.cat}</td><td>{$(p.cost)}</td><td>{$(p.price)}</td><td>{(IVA[p.iva||'4']||{}).n}</td><td style={{color:p.stock<=p.min?'var(--ac)':'inherit',fontWeight:600}}>{p.stock}</td><td className="whitespace-nowrap"><button className="btn g s" onClick={()=>setF(p)}>Editar</button> <button className="btn g s" onClick={()=>del(p)}>Eliminar</button></td></tr>)}</tbody></table></div></div>}
+
+function Inventory({db,setDb,user,log}){
+ const [f,setF]=useState({pid:db.products[0]?.id||'',type:'Entrada',qty:'',note:''}),[low,setLow]=useState(false);
+ const go=()=>{const q=+f.qty;if(!(q>=0)||f.qty==='')return alert('Cantidad inválida');const p=db.products.find(x=>x.id===f.pid);
+  let ns=f.type==='Entrada'?p.stock+q:f.type==='Salida'?p.stock-q:q;if(ns<0)return alert('El stock no puede ser negativo');
+  const nd={...db,products:db.products.map(x=>x.id===p.id?{...x,stock:ns}:x),moves:[{id:uid(),date:now(),pid:p.id,name:p.name,type:f.type+(f.note?': '+f.note:''),qty:ns-p.stock,stock:ns,user:user.name},...db.moves]};
+  log(nd,f.type+' de inventario: '+p.name+' ('+(ns-p.stock)+')');setDb(nd);setF({...f,qty:'',note:''})};
+ const lowL=db.products.filter(p=>p.stock<=p.min);
+ return <div><div className="card mb-3"><div className="grid md:grid-cols-5 gap-2 items-end">
+ <Field l="Producto"><select className="inp" value={f.pid} onChange={e=>setF({...f,pid:e.target.value})}>{db.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+ <Field l="Tipo"><select className="inp" value={f.type} onChange={e=>setF({...f,type:e.target.value})}><option>Entrada</option><option>Salida</option><option>Ajuste</option></select></Field>
+ <Field l={f.type==='Ajuste'?'Nuevo stock':'Cantidad'}><input type="number" className="inp" value={f.qty} onChange={e=>setF({...f,qty:e.target.value})}/></Field>
+ <Field l="Nota (compra, daño, uso interno)"><input className="inp" value={f.note} onChange={e=>setF({...f,note:e.target.value})}/></Field>
+ <button className="btn" onClick={go}>Registrar</button></div></div>
+ <div className="flex gap-2 mb-2"><button className={'btn '+(low?'g':'')} onClick={()=>setLow(false)}>Kardex</button><button className={'btn '+(low?'':'g')} onClick={()=>setLow(true)}>Alertas de stock bajo ({lowL.length})</button></div>
+ <div className="card overflow-x-auto">{low?<table className="tb"><thead><tr><th>Producto</th><th>Stock</th><th>Mínimo</th></tr></thead><tbody>{lowL.map(p=><tr key={p.id}><td>{p.name}</td><td style={{color:'var(--ac)'}}>{p.stock}</td><td>{p.min}</td></tr>)}</tbody></table>:
+ <table className="tb"><thead><tr><th>Fecha</th><th>Producto</th><th>Movimiento</th><th>Cant.</th><th>Stock resultante</th><th>Usuario</th></tr></thead><tbody>{db.moves.map(m=><tr key={m.id}><td>{dt(m.date)}</td><td>{m.name}</td><td>{m.type}</td><td>{m.qty>0?'+':''}{m.qty}</td><td>{m.stock}</td><td>{m.user}</td></tr>)}{!db.moves.length&&<tr><td colSpan="6" style={{color:'var(--mu)'}}>Sin movimientos todavía.</td></tr>}</tbody></table>}</div></div>}
+
+function Clients({db,setDb,log}){
+ const [f,setF]=useState(null),[hist,setHist]=useState(null),[q,setQ]=useState('');
+ const lista=db.clients.filter(c=>(c.name+' '+c.ci).toLowerCase().includes(q.toLowerCase()));
+ const save=()=>{if(!f.name)return alert('Nombre requerido');if(!idValida(f.ci))return alert('Cédula (10 dígitos), RUC (13 dígitos) o pasaporte inválido');
+  if(f.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email))return alert('Correo electrónico inválido');
+  if(db.clients.some(x=>x.ci===f.ci.trim()&&x.id!==f.id))return alert('Ya existe un cliente con esa identificación');
+  const c={...f,ci:f.ci.trim(),email:(f.email||'').trim(),disc:f.freq?+f.disc||0:0};const nd={...db,clients:f.id?db.clients.map(x=>x.id===f.id?c:x):[...db.clients,{...c,id:uid()}]};log(nd,(f.id?'Editó':'Creó')+' cliente '+c.name);setDb(nd);setF(null)};
+ return <div><div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:300}} placeholder="Buscar por nombre, cédula o RUC" value={q} onChange={e=>setQ(e.target.value)}/><button className="btn" onClick={()=>setF({name:'',ci:'',tel:'',addr:'',email:'',freq:false,disc:0})}>+ Nuevo cliente</button></div>
+ {f&&<div className="card mb-3"><div className="grid md:grid-cols-5 gap-2">{[['name','Nombres / Razón social'],['ci','Cédula / RUC / Pasaporte'],['tel','Teléfono'],['addr','Dirección'],['email','Correo (para enviar la factura)']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={f[k]||''} onChange={e=>setF({...f,[k]:e.target.value})}/></Field>)}</div>
+ <div className="flex gap-4 items-center mt-3"><label><input type="checkbox" checked={f.freq} onChange={e=>setF({...f,freq:e.target.checked})}/> Cliente frecuente</label>{f.freq&&<label>Descuento especial % <input type="number" className="inp" style={{width:80,display:'inline-block'}} value={f.disc} onChange={e=>setF({...f,disc:e.target.value})}/></label>}</div>
+ <div className="flex gap-2 mt-3"><button className="btn" onClick={save}>Guardar cliente</button><button className="btn g" onClick={()=>setF(null)}>Cancelar</button></div></div>}
+ <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Nombre</th><th>Cédula/RUC</th><th>Teléfono</th><th>Correo</th><th>Descuento</th><th></th></tr></thead><tbody>{lista.map(c=><tr key={c.id}><td>{c.name}</td><td>{c.ci}</td><td>{c.tel}</td><td>{c.email}</td><td>{c.freq?c.disc+'%':'—'}</td><td className="whitespace-nowrap"><button className="btn g s" onClick={()=>setHist(c)}>Historial</button> {c.id!=='c0'&&<button className="btn g s" onClick={()=>setF(c)}>Editar</button>}</td></tr>)}</tbody></table></div>
+ {hist&&<div className="card mt-3"><div className="flex justify-between"><h3 className="text-lg">Compras de {hist.name}</h3><button className="btn g s" onClick={()=>setHist(null)}>Cerrar</button></div><table className="tb"><tbody>{db.docs.filter(d=>d.type==='venta'&&d.clientId===hist.id).map(d=><tr key={d.id}><td>{d.num}</td><td>{dt(d.date)}</td><td>{$(d.total)}</td><td>{d.status}</td></tr>)}</tbody></table></div>}</div>}
+
+const bal=c=>c.movs.filter(m=>m.cash).reduce((a,m)=>a+m.amt,0);
+function Cash({db,setDb,user,log}){
+ const c=db.cash,[amt,setAmt]=useState(''),[desc,setDesc]=useState('');
+ const open=()=>{const a=+amt;if(!(a>=0)||amt==='')return alert('Monto inicial inválido');const nd={...db,cash:{open:true,openAmt:a,movs:[{id:uid(),date:now(),type:'apertura',desc:'Apertura de caja',amt:a,cash:true,user:user.name}]}};log(nd,'Abrió caja con '+$(a));setDb(nd);setAmt('')};
+ const mov=type=>{const a=+amt;if(!(a>0)||!desc)return alert('Ingresa monto y descripción');const nd={...db,cash:{...c,movs:[{id:uid(),date:now(),type,desc,amt:type==='egreso'?-a:a,cash:true,user:user.name},...c.movs]}};log(nd,'Caja '+type+': '+desc+' '+$(a));setDb(nd);setAmt('');setDesc('')};
+ const sum=t=>c.movs.filter(m=>m.type===t&&m.cash).reduce((a,m)=>a+m.amt,0);
+ const close=()=>{const r={id:uid(),date:now(),user:user.name,apertura:c.openAmt,ventasEfectivo:sum('venta')+sum('anulacion'),ingresos:sum('ingreso'),egresos:-sum('egreso'),saldo:bal(c)};
+  if(!confirm(`Cerrar caja\nVentas en efectivo: ${$(r.ventasEfectivo)}\nIngresos: ${$(r.ingresos)}\nEgresos: ${$(r.egresos)}\nSaldo final: ${$(r.saldo)}`))return;
+  const nd={...db,closings:[r,...db.closings],cash:{...c,open:false}};log(nd,'Cerró caja. Saldo final '+$(r.saldo));setDb(nd)};
+ return <div><div className="card mb-3"><div className="hd text-3xl">{$(bal(c))}</div><div style={{color:'var(--mu)'}}>Saldo disponible en efectivo · caja {c.open?'abierta':'cerrada'}</div>
+ <div className="flex gap-2 mt-3 flex-wrap items-end"><div style={{width:130}}><Field l={c.open?'Monto':'Monto inicial'}><input type="number" className="inp" value={amt} onChange={e=>setAmt(e.target.value)}/></Field></div>
+ {c.open?<><div style={{flex:1,minWidth:160}}><Field l="Descripción"><input className="inp" value={desc} onChange={e=>setDesc(e.target.value)}/></Field></div><button className="btn" onClick={()=>mov('ingreso')}>+ Ingreso</button><button className="btn g" onClick={()=>mov('egreso')}>− Egreso</button><button className="btn g" onClick={close}>Cerrar caja</button></>:<button className="btn" onClick={open}>Abrir caja</button>}</div></div>
+ <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Monto</th><th>Usuario</th></tr></thead><tbody>{c.movs.map(m=><tr key={m.id}><td>{dt(m.date)}</td><td>{m.type}</td><td>{m.desc}{!m.cash&&' (no efectivo)'}</td><td>{$(m.amt)}</td><td>{m.user}</td></tr>)}</tbody></table></div></div>}
+
+function Reports({db}){
+ const [r,setR]=useState('hoy'),[a,setA]=useState(''),[b,setB]=useState('');
+ const rng=useMemo(()=>{const n=new Date(),s=new Date(n.getFullYear(),n.getMonth(),n.getDate());let from=s,to=new Date(+s+864e5);
+  if(r==='semana'){from=new Date(+s-((n.getDay()+6)%7)*864e5);to=new Date(+from+7*864e5)}
+  if(r==='mes'){from=new Date(n.getFullYear(),n.getMonth(),1);to=new Date(n.getFullYear(),n.getMonth()+1,1)}
+  if(r==='custom'){from=a?new Date(a+'T00:00'):new Date(0);to=b?new Date(+new Date(b+'T00:00')+864e5):new Date(8e15)}return[from,to]},[r,a,b]);
+ const v=db.docs.filter(d=>d.type==='venta'&&d.status==='activa'&&new Date(d.date)>=rng[0]&&new Date(d.date)<rng[1]);
+ const tot=v.reduce((x,d)=>x+d.total,0),prof=v.reduce((x,d)=>x+d.base-d.lines.reduce((y,l)=>y+l.qty*l.cost,0),0);
+ const top={},byc={};v.forEach(d=>{d.lines.forEach(l=>{top[l.name]=(top[l.name]||0)+l.qty});byc[d.clientName]=(byc[d.clientName]||0)+d.total});
+ const topL=Object.entries(top).sort((x,y)=>y[1]-x[1]).slice(0,10),bycL=Object.entries(byc).sort((x,y)=>y[1]-x[1]);
+ const invVal=db.products.reduce((x,p)=>x+p.stock*p.cost,0);
+ const exp=()=>csvOut('reporte-mahifrenos',[['Resumen'],['Ventas totales',tot.toFixed(2)],['Ganancia estimada',prof.toFixed(2)],['Valor inventario',invVal.toFixed(2)],[],['Nota','Fecha','Cliente','Total'],...v.map(d=>[d.num,dt(d.date),d.clientName,d.total.toFixed(2)]),[],['Producto más vendido','Unidades'],...topL,[],['Cliente','Total'],...bycL.map(([k,x])=>[k,x.toFixed(2)])]);
+ return <div><div className="flex gap-2 flex-wrap mb-3 np">{[['hoy','Hoy'],['semana','Esta semana'],['mes','Este mes'],['custom','Personalizado']].map(([k,l])=><button key={k} className={'btn '+(r===k?'':'g')} onClick={()=>setR(k)}>{l}</button>)}
+ {r==='custom'&&<><input type="date" className="inp" style={{width:150}} value={a} onChange={e=>setA(e.target.value)}/><input type="date" className="inp" style={{width:150}} value={b} onChange={e=>setB(e.target.value)}/></>}
+ <button className="btn g" onClick={exp}>⬇ Exportar Excel (.csv)</button><button className="btn g" onClick={()=>window.print()}>🖨 Imprimir reporte</button></div>
+ <div className="pa"><h2 className="text-2xl mb-2">Reporte — {db.config.name}</h2>
+ <div className="grid md:grid-cols-3 gap-3 mb-3"><div className="card"><div style={{color:'var(--mu)'}}>Ventas totales ({v.length})</div><div className="hd text-3xl">{$(tot)}</div></div><div className="card"><div style={{color:'var(--mu)'}}>Ganancia estimada</div><div className="hd text-3xl">{$(prof)}</div></div><div className="card"><div style={{color:'var(--mu)'}}>Valor del inventario (a costo)</div><div className="hd text-3xl">{$(invVal)}</div></div></div>
+ <div className="grid md:grid-cols-2 gap-3"><div className="card"><h3 className="text-lg">Productos más vendidos</h3><table className="tb"><tbody>{topL.map(([k,x])=><tr key={k}><td>{k}</td><td>{x}</td></tr>)}</tbody></table></div>
+ <div className="card"><h3 className="text-lg">Ventas por cliente</h3><table className="tb"><tbody>{bycL.map(([k,x])=><tr key={k}><td>{k}</td><td>{$(x)}</td></tr>)}</tbody></table></div></div></div></div>}
+
+function Config({db,setDb,log}){
+ const [c,setC]=useState(db.config),[ev,setEv]=useState(null);
+ useEffect(()=>{const h=e=>{e.preventDefault();setEv(e)};window.addEventListener('beforeinstallprompt',h);return()=>window.removeEventListener('beforeinstallprompt',h)},[]);
+ const logo=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>setC(x=>({...x,logo:r.result}));r.readAsDataURL(f)};
+ const save=()=>{const nd={...db,config:{...c}};log(nd,'Actualizó configuración');setDb(nd);alert('Configuración guardada')};
+ const respaldo=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}));a.download='respaldo-mahifrenos-'+new Date().toISOString().slice(0,10)+'.json';a.click();auditar('Descargó respaldo de datos')};
+ return <div><div className="grid md:grid-cols-2 gap-3"><div className="card"><h3 className="text-lg mb-2">Datos del negocio (tickets y proformas)</h3><div className="grid gap-2">
+ {[['name','Nombre comercial'],['ruc','RUC (se muestra en tickets)'],['addr','Dirección'],['tel','Teléfono'],['foot','Mensaje al pie']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={c[k]||''} onChange={e=>setC({...c,[k]:e.target.value})}/></Field>)}
+ <p className="text-sm" style={{color:'var(--mu)'}}>El IVA ahora se define por producto (Productos → Tarifa de IVA).</p>
+ <Field l="Logo de la empresa"><input type="file" accept="image/*" onChange={logo}/></Field>{c.logo&&<img src={c.logo} style={{maxHeight:70}}/>}
+ <button className="btn" onClick={save}>Guardar configuración</button></div></div>
+ <div className="card"><h3 className="text-lg mb-2">Instalar como app</h3>{ev&&<button className="btn mb-2" onClick={()=>ev.prompt()}>Instalar aplicación</button>}
+ <p className="text-sm mb-2"><b>Celular (Android):</b> menú ⋮ del navegador → «Agregar a pantalla de inicio» o «Instalar app».</p><p className="text-sm mb-2"><b>iPhone / iPad:</b> botón Compartir → «Agregar a pantalla de inicio».</p><p className="text-sm mb-4"><b>PC (Chrome/Edge):</b> ícono de instalar en la barra de direcciones.</p>
+ <h3 className="text-lg mb-2">Datos</h3><p className="text-sm mb-2" style={{color:'var(--mu)'}}>Los datos se guardan en el servidor. Las facturas electrónicas, XML y autorizaciones se conservan en la base de datos (configura copias de seguridad automáticas en tu hosting).</p>
+ <button className="btn g" onClick={respaldo}>⬇ Descargar respaldo (productos, clientes, inventario, caja)</button></div></div>
+ <SriConfig/></div>}
+
+function SriConfig(){
+ const [cfg,setCfg]=useState(null),[e,setE]=useState(null),[cert,setCert]=useState({f:null,p:''}),[est,setEst]=useState({codigo:'001',direccion:''}),[pto,setPto]=useState({codigo:'001',descripcion:'',establecimiento_id:'',secuencialInicial:''}),[con,setCon]=useState(null),[busy,setBusy]=useState('');
+ const cargar=()=>api('/sri/config').then(c=>{setCfg(c);setE(c.emisor||{ruc:'',razon_social:'',nombre_comercial:'',dir_matriz:'',obligado_contabilidad:false,contribuyente_especial:'',agente_retencion:'',regimen:'GENERAL',ambiente:1});setPto(p=>({...p,establecimiento_id:p.establecimiento_id||c.establecimientos[0]?.id||''}))}).catch(x=>alert(errMsg(x)));
+ useEffect(()=>{cargar()},[]);
+ const run=async(k,fn)=>{setBusy(k);try{await fn()}catch(x){alert(errMsg(x))}finally{setBusy('')}};
+ const guardarEmisor=()=>run('e',async()=>{if(+e.ambiente===2&&cfg.emisor?.ambiente!==2&&!confirm('¿Pasar a PRODUCCIÓN? Desde ahora las facturas tendrán validez tributaria real.'))return;await api('/sri/emisor',{method:'PUT',body:e});await cargar();alert('Datos del emisor guardados')});
+ const subirCert=()=>run('c',async()=>{if(!cert.f)return alert('Selecciona el archivo .p12');const fd=new FormData();fd.append('archivo',cert.f);fd.append('password',cert.p);const r=await api('/sri/certificado',{method:'POST',body:fd});setCert({f:null,p:''});await cargar();alert('Certificado cargado: '+r.certificado.titular+'\nVigente hasta: '+r.certificado.validoHasta.slice(0,10))});
+ const guardarEst=()=>run('s',async()=>{await api('/sri/establecimientos',{method:'POST',body:est});setEst({codigo:'',direccion:''});await cargar()});
+ const guardarPto=()=>run('p',async()=>{await api('/sri/puntos',{method:'POST',body:{...pto,establecimiento_id:+pto.establecimiento_id,secuencialInicial:pto.secuencialInicial?+pto.secuencialInicial:undefined}});setPto(p=>({...p,codigo:'',descripcion:'',secuencialInicial:''}));await cargar()});
+ const probar=()=>run('t',async()=>setCon(await api('/sri/conexion')));
+ if(!cfg||!e)return <div className="card mt-3">Cargando configuración del SRI…</div>;
+ const ests=Object.fromEntries(cfg.establecimientos.map(x=>[x.id,x]));const C=e.certificado||cfg.emisor?.certificado;
+ const set=(k,v)=>setE({...e,[k]:v});
+ return <div className="mt-3"><h2 className="text-2xl mb-2">Facturación electrónica SRI</h2>
+ <div className="card mb-3" style={{borderColor:+cfg.emisor?.ambiente===2?'var(--ok)':'#b7791f'}}>Ambiente actual: <b>{+cfg.emisor?.ambiente===2?'PRODUCCIÓN (comprobantes con validez tributaria)':'PRUEBAS (sin validez tributaria)'}</b> · Correo SMTP: <b>{cfg.smtp?'configurado':'no configurado'}</b></div>
+ <div className="grid md:grid-cols-2 gap-3">
+ <div className="card"><h3 className="text-lg mb-2">1. Datos del contribuyente (según su RUC)</h3><div className="grid gap-2">
+ {[['ruc','RUC (13 dígitos)'],['razon_social','Razón social (como consta en el RUC)'],['nombre_comercial','Nombre comercial'],['dir_matriz','Dirección matriz'],['contribuyente_especial','N.º resolución contribuyente especial (si aplica)'],['agente_retencion','N.º resolución agente de retención (si aplica)']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={e[k]||''} onChange={x=>set(k,x.target.value)}/></Field>)}
+ <Field l="Régimen"><select className="inp" value={e.regimen} onChange={x=>set('regimen',x.target.value)}><option value="GENERAL">Régimen General</option><option value="RIMPE_EMPRENDEDOR">RIMPE Emprendedor</option><option value="RIMPE_NEGOCIO_POPULAR">RIMPE Negocio Popular</option></select></Field>
+ <label className="text-sm"><input type="checkbox" checked={!!e.obligado_contabilidad} onChange={x=>set('obligado_contabilidad',x.target.checked)}/> Obligado a llevar contabilidad</label>
+ <Field l="Ambiente del SRI"><select className="inp" value={e.ambiente} onChange={x=>set('ambiente',+x.target.value)}><option value={1}>Pruebas</option><option value={2}>Producción</option></select></Field>
+ <button className="btn" disabled={busy==='e'} onClick={guardarEmisor}>Guardar datos del emisor</button></div></div>
+ <div className="card"><h3 className="text-lg mb-2">2. Certificado de firma electrónica (.p12)</h3>
+ {C?<p className="text-sm mb-2">Titular: <b>{C.titular}</b><br/>Emitido por: {C.emisor}<br/>Vigente hasta: <b style={{color:new Date(C.validoHasta)<new Date(Date.now()+30*864e5)?'var(--ac)':'inherit'}}>{C.validoHasta.slice(0,10)}</b></p>:<p className="text-sm mb-2" style={{color:'var(--ac)'}}>No hay certificado cargado.</p>}
+ <p className="text-xs mb-2" style={{color:'var(--mu)'}}>El archivo y la contraseña se guardan cifrados en el servidor y nunca se vuelven a mostrar.</p>
+ <div className="grid gap-2"><input type="file" accept=".p12,.pfx" onChange={x=>setCert({...cert,f:x.target.files[0]})}/><Field l="Contraseña del certificado"><input type="password" autoComplete="new-password" className="inp" value={cert.p} onChange={x=>setCert({...cert,p:x.target.value})}/></Field>
+ <button className="btn" disabled={busy==='c'} onClick={subirCert}>{C?'Reemplazar certificado':'Cargar certificado'}</button></div>
+ <h3 className="text-lg mt-4 mb-2">Estado de conexión con el SRI</h3><button className="btn g" disabled={busy==='t'} onClick={probar}>{busy==='t'?'Probando…':'Probar conexión'}</button>
+ {con&&<div className="text-sm mt-2">Recepción: <b style={{color:con.recepcion.ok?'var(--ok)':'var(--ac)'}}>{con.recepcion.ok?'OK ('+con.recepcion.ms+' ms)':'Error: '+(con.recepcion.error||con.recepcion.http)}</b><br/>Autorización: <b style={{color:con.autorizacion.ok?'var(--ok)':'var(--ac)'}}>{con.autorizacion.ok?'OK ('+con.autorizacion.ms+' ms)':'Error: '+(con.autorizacion.error||con.autorizacion.http)}</b><br/>Certificado: <b style={{color:con.certificado.ok?'var(--ok)':'var(--ac)'}}>{con.certificado.ok?'Vigente':con.certificado.error}</b></div>}</div>
+ <div className="card"><h3 className="text-lg mb-2">3. Establecimientos</h3>
+ <table className="tb mb-2"><tbody>{cfg.establecimientos.map(x=><tr key={x.id}><td>{x.codigo}</td><td>{x.direccion}</td><td>{x.activo?'Activo':'Inactivo'}</td><td><button className="btn g s" onClick={()=>setEst(x)}>Editar</button></td></tr>)}{!cfg.establecimientos.length&&<tr><td style={{color:'var(--mu)'}}>Registra los establecimientos tal como constan en tu RUC.</td></tr>}</tbody></table>
+ <div className="grid md:grid-cols-3 gap-2 items-end"><Field l="Código"><input className="inp" value={est.codigo||''} onChange={x=>setEst({...est,codigo:x.target.value})}/></Field><Field l="Dirección"><input className="inp" value={est.direccion||''} onChange={x=>setEst({...est,direccion:x.target.value})}/></Field>
+ <div className="flex gap-2 items-center">{est.id&&<label className="text-sm"><input type="checkbox" checked={!!est.activo} onChange={x=>setEst({...est,activo:x.target.checked})}/> Activo</label>}<button className="btn" disabled={busy==='s'} onClick={guardarEst}>{est.id?'Guardar':'Agregar'}</button></div></div></div>
+ <div className="card"><h3 className="text-lg mb-2">4. Puntos de emisión</h3>
+ <table className="tb mb-2"><tbody>{cfg.puntos.map(x=><tr key={x.id}><td>{ests[x.establecimiento_id]?.codigo}-{x.codigo}</td><td>{x.descripcion}</td><td>{x.activo?'Activo':'Inactivo'}</td><td><button className="btn g s" onClick={()=>setPto({...x,secuencialInicial:''})}>Editar</button></td></tr>)}</tbody></table>
+ <div className="grid md:grid-cols-2 gap-2"><Field l="Establecimiento"><select className="inp" value={pto.establecimiento_id} onChange={x=>setPto({...pto,establecimiento_id:x.target.value})}>{cfg.establecimientos.map(x=><option key={x.id} value={x.id}>{x.codigo}</option>)}</select></Field>
+ <Field l="Código de punto"><input className="inp" value={pto.codigo||''} onChange={x=>setPto({...pto,codigo:x.target.value})}/></Field><Field l="Descripción"><input className="inp" value={pto.descripcion||''} onChange={x=>setPto({...pto,descripcion:x.target.value})}/></Field>
+ <Field l="Siguiente secuencial de factura (solo si ya facturabas)"><input type="number" className="inp" value={pto.secuencialInicial} onChange={x=>setPto({...pto,secuencialInicial:x.target.value})}/></Field></div>
+ <div className="flex gap-2 items-center mt-2">{pto.id&&<label className="text-sm"><input type="checkbox" checked={!!pto.activo} onChange={x=>setPto({...pto,activo:x.target.checked})}/> Activo</label>}<button className="btn" disabled={busy==='p'||!cfg.establecimientos.length} onClick={guardarPto}>{pto.id?'Guardar':'Agregar'}</button></div></div>
+ </div></div>}
+
+function ComprobantesSri(){
+ const [l,setL]=useState([]),[f,setF]=useState(''),[q,setQ]=useState(''),[logs,setLogs]=useState(null),[rep,setRep]=useState(null),[rg,setRg]=useState({desde:'',hasta:''});
+ const cargar=()=>api('/comprobantes?limite=1000'+(q?'&q='+encodeURIComponent(q):'')).then(setL).catch(x=>alert(errMsg(x)));
+ useEffect(()=>{cargar();const t=setInterval(cargar,20000);return()=>clearInterval(t)},[q]);
+ const vista=f?l.filter(c=>f.split(',').includes(c.estado)):l;
+ const accion=async(c,ruta)=>{try{const r=await api('/comprobantes/'+c.id+ruta,{method:'POST',body:{}});cargar();r.estado==='AUTORIZADO'?alert('Autorizada'):avisoSri(r)}catch(x){alert(errMsg(x))}};
+ const verLogs=async c=>{try{setLogs({c,l:await api('/sri/logs'+(c?'?comprobante='+c.id:''))})}catch(x){alert(errMsg(x))}};
+ const reporte=async()=>{try{setRep(await api('/reportes/ventas?desde='+rg.desde+'&hasta='+rg.hasta))}catch(x){alert(errMsg(x))}};
+ const n=e=>l.filter(c=>e.includes(c.estado)).length;
+ return <div>
+ <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">{[['Autorizadas',['AUTORIZADO'],'AUTORIZADO'],['Pendientes',PEND,PEND.join(',')],['Devueltas / no autorizadas',['DEVUELTA','NO_AUTORIZADO'],'DEVUELTA,NO_AUTORIZADO'],['Todas',Object.keys(ESTADOS),'']].map(([t,e,k])=><button key={t} className="card text-left" style={{outline:f===k?'2px solid var(--ac)':'none'}} onClick={()=>setF(k)}><div style={{color:'var(--mu)'}}>{t}</div><div className="hd text-3xl">{n(e)}</div></button>)}</div>
+ <div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:300}} placeholder="Buscar cliente, identificación o secuencial" value={q} onChange={e=>setQ(e.target.value)}/><button className="btn g" onClick={()=>verLogs(null)}>Ver logs de integración</button></div>
+ <div className="card overflow-x-auto mb-3"><table className="tb"><thead><tr><th>Número</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Estado</th><th>Mensajes del SRI</th><th></th></tr></thead><tbody>
+ {vista.map(c=><tr key={c.id}><td>{c.numero}{c.ambiente===1&&<div className="text-xs" style={{color:'var(--mu)'}}>pruebas</div>}</td><td>{c.fecha_emision}</td><td>{c.comprador_razon}<div className="text-xs" style={{color:'var(--mu)'}}>{c.comprador_id}</div></td><td>{$(c.importe_total)}</td><td><Estado e={c.estado}/>{c.fecha_autorizacion&&<div className="text-xs">{c.fecha_autorizacion}</div>}</td>
+ <td className="text-xs" style={{maxWidth:280}}>{(c.mensajes||[]).map((m,i)=><div key={i}>{m.identificador&&'['+m.identificador+'] '}{m.mensaje}{m.informacionAdicional&&' — '+m.informacionAdicional}</div>)}</td>
+ <td className="whitespace-nowrap"><AccionesFE fe={{id:c.id,clave:c.clave_acceso,estado:c.estado}}/>{PEND.includes(c.estado)&&<button className="btn g s" onClick={()=>accion(c,'/procesar')}>Consultar</button>}{['DEVUELTA','NO_AUTORIZADO'].includes(c.estado)&&<button className="btn s" onClick={()=>accion(c,'/corregir')}>Reenviar</button>} <button className="btn g s" onClick={()=>verLogs(c)}>Log</button></td></tr>)}
+ {!vista.length&&<tr><td colSpan="7" style={{color:'var(--mu)'}}>No hay comprobantes.</td></tr>}</tbody></table></div>
+ <p className="text-xs mb-3" style={{color:'var(--mu)'}}>"Reenviar" vuelve a firmar con los datos actuales del emisor y la misma clave de acceso (ficha técnica SRI 5.10). Si el error está en los datos del cliente, corrígelos y vuelve a emitir desde el formulario cuando el SRI lo requiera.</p>
+ {logs&&<div className="card mb-3"><div className="flex justify-between"><h3 className="text-lg">Logs {logs.c?'de '+logs.c.numero:'de integración'}</h3><button className="btn g s" onClick={()=>setLogs(null)}>Cerrar</button></div><table className="tb"><tbody>{logs.l.map(x=><tr key={x.id}><td className="whitespace-nowrap">{dt(x.fecha)}</td><td>{x.operacion}</td><td>{x.resultado}</td><td className="text-xs" style={{wordBreak:'break-all'}}>{x.detalle}</td></tr>)}</tbody></table></div>}
+ <div className="card"><h3 className="text-lg mb-2">Ventas autorizadas por tarifa de IVA</h3><div className="flex gap-2 flex-wrap items-end mb-2"><Field l="Desde"><input type="date" className="inp" value={rg.desde} onChange={e=>setRg({...rg,desde:e.target.value})}/></Field><Field l="Hasta"><input type="date" className="inp" value={rg.hasta} onChange={e=>setRg({...rg,hasta:e.target.value})}/></Field><button className="btn" onClick={reporte}>Generar</button>
+ {rep&&<button className="btn g" onClick={()=>csvOut('ventas-iva',[['Tarifa','Base imponible','IVA'],...rep.porTarifa.map(t=>[t.nombre,t.base.toFixed(2),t.iva.toFixed(2)]),[],['Número','Fecha','Identificación','Cliente','Subtotal','IVA','Total','Autorización'],...rep.comprobantes.map(c=>[c.numero,c.fecha_emision,c.comprador_id,c.comprador_razon,c.total_sin_impuestos.toFixed(2),c.total_iva.toFixed(2),c.importe_total.toFixed(2),c.numero_autorizacion])])}>⬇ CSV</button>}</div>
+ {rep&&<><table className="tb"><thead><tr><th>Tarifa</th><th>Base imponible</th><th>IVA</th></tr></thead><tbody>{rep.porTarifa.map(t=><tr key={t.codigo}><td>{t.nombre}</td><td>{$(t.base)}</td><td>{$(t.iva)}</td></tr>)}<tr><td><b>{rep.cantidad} facturas</b></td><td colSpan="2"><b>Total facturado {$(rep.total)}</b></td></tr></tbody></table>
+ <p className="text-xs mt-2" style={{color:'var(--mu)'}}>Apoyo para el formulario 104. La declaración la presenta el contribuyente en SRI en Línea; verifica estos valores con tu contador (incluye solo facturas autorizadas, sin notas de crédito).</p></>}</div></div>}
+
+function Users(){
+ const [l,setL]=useState([]),[aud,setAud]=useState([]),[f,setF]=useState(null);
+ const cargar=()=>Promise.all([api('/usuarios'),api('/auditoria')]).then(([u,a])=>{setL(u);setAud(a)}).catch(e=>alert(errMsg(e)));
+ useEffect(()=>{cargar()},[]);
+ const save=async()=>{try{if(f.id)await api('/usuarios/'+f.id,{method:'PUT',body:{nombre:f.nombre,rol:f.rol,activo:f.activo,password:f.password||undefined}});
+  else await api('/usuarios',{method:'POST',body:f});setF(null);cargar()}catch(e){alert(errMsg(e))}};
+ return <div><button className="btn mb-3" onClick={()=>setF({nombre:'',usuario:'',password:'',rol:'Vendedor'})}>+ Nuevo usuario</button>
+ {f&&<div className="card mb-3"><div className="grid md:grid-cols-4 gap-2"><Field l="Nombre"><input className="inp" value={f.nombre} onChange={e=>setF({...f,nombre:e.target.value})}/></Field><Field l="Usuario"><input className="inp" disabled={!!f.id} value={f.usuario} onChange={e=>setF({...f,usuario:e.target.value})}/></Field><Field l={f.id?'Nueva contraseña (vacío = no cambiar)':'Contraseña (mín. 8, letras y números)'}><input type="password" autoComplete="new-password" className="inp" value={f.password||''} onChange={e=>setF({...f,password:e.target.value})}/></Field><Field l="Rol"><select className="inp" value={f.rol} onChange={e=>setF({...f,rol:e.target.value})}><option>Administrador</option><option>Vendedor</option></select></Field></div>
+ {f.id&&<label className="text-sm"><input type="checkbox" checked={f.activo} onChange={e=>setF({...f,activo:e.target.checked})}/> Activo</label>}<div className="flex gap-2 mt-3"><button className="btn" onClick={save}>Guardar usuario</button><button className="btn g" onClick={()=>setF(null)}>Cancelar</button></div></div>}
+ <div className="card overflow-x-auto mb-3"><table className="tb"><thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Estado</th><th></th></tr></thead><tbody>{l.map(u=><tr key={u.id}><td>{u.nombre}</td><td>{u.usuario}</td><td>{u.rol}</td><td>{u.activo?'Activo':'Inactivo'}</td><td><button className="btn g s" onClick={()=>setF({...u,password:''})}>Editar / cambiar contraseña</button></td></tr>)}</tbody></table></div>
+ <h3 className="text-lg mb-2">Registro de auditoría</h3><div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Detalle</th><th>IP</th></tr></thead><tbody>{aud.map(a=><tr key={a.id}><td className="whitespace-nowrap">{dt(a.fecha)}</td><td>{a.usuario_nombre}</td><td>{a.accion}</td><td>{a.detalle}</td><td>{a.ip}</td></tr>)}</tbody></table></div></div>}
+
+function CambiarClave({close}){const [a,setA]=useState(''),[n,setN]=useState(''),[n2,setN2]=useState('');
+ const go=async()=>{if(n!==n2)return alert('Las contraseñas nuevas no coinciden');try{await api('/auth/cambiar-password',{method:'POST',body:{actual:a,nueva:n}});alert('Contraseña actualizada');close()}catch(e){alert(errMsg(e))}};
+ return <div className="ov"><div className="card" style={{maxWidth:380,width:'100%'}}><h3 className="text-xl mb-2">Cambiar mi contraseña</h3>
+ <Field l="Contraseña actual"><input type="password" className="inp" value={a} onChange={e=>setA(e.target.value)}/></Field><Field l="Nueva (mín. 8, letras y números)"><input type="password" autoComplete="new-password" className="inp" value={n} onChange={e=>setN(e.target.value)}/></Field><Field l="Repetir nueva"><input type="password" autoComplete="new-password" className="inp" value={n2} onChange={e=>setN2(e.target.value)}/></Field>
+ <div className="flex gap-2 mt-3"><button className="btn" onClick={go}>Guardar</button><button className="btn g" onClick={close}>Cancelar</button></div></div></div>}
+
+function Home({db,go}){
+ const v=db.docs.filter(d=>d.type==='venta'&&d.status==='activa'),n=new Date();
+ const day=v.filter(d=>dayKey(d.date)===n.toDateString()).reduce((a,d)=>a+d.total,0),mon=v.filter(d=>{const x=new Date(d.date);return x.getMonth()===n.getMonth()&&x.getFullYear()===n.getFullYear()}).reduce((a,d)=>a+d.total,0);
+ const low=db.products.filter(p=>p.stock<=p.min);
+ return <div><div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">{[['Ventas del día',$(day)],['Ventas del mes',$(mon)],['Saldo en caja',$(bal(db.cash))],['Stock bajo',low.length]].map(([l,x])=><div key={l} className="card"><div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{x}</div></div>)}</div>
+ <div className="flex gap-2 flex-wrap mb-3">{[['ventas','Nueva venta'],['proformas','Nueva proforma'],['productos','Nuevo producto'],['caja','Caja']].map(([k,l])=><button key={k} className="btn" onClick={()=>go(k)}>{l}</button>)}</div>
+ <div className="grid md:grid-cols-2 gap-3"><div className="card overflow-x-auto"><h3 className="text-lg">Últimas ventas</h3><table className="tb"><tbody>{db.docs.filter(d=>d.type==='venta').slice(0,6).map(d=><tr key={d.id}><td>{d.num}</td><td>{d.clientName}</td><td>{$(d.total)}</td><td>{d.status}</td></tr>)}</tbody></table></div>
+ <div className="card"><h3 className="text-lg">Por agotarse</h3><table className="tb"><tbody>{low.map(p=><tr key={p.id}><td>{p.name}</td><td style={{color:'var(--ac)'}}>{p.stock} / mín. {p.min}</td></tr>)}{!low.length&&<tr><td>Todo el inventario está sobre el mínimo.</td></tr>}</tbody></table></div></div></div>}
+
+function Login({db,onLogin}){
+ const [u,setU]=useState(''),[p,setP]=useState(''),[busy,setBusy]=useState(false);
+ const go=async(x,y)=>{setBusy(true);try{const r=await api('/auth/login',{method:'POST',body:{usuario:x,password:y}});sessionStorage.setItem('mht_tok',r.token);onLogin(r.usuario)}catch(e){alert(errMsg(e))}finally{setBusy(false)}};
+ return <div className="min-h-screen flex items-center justify-center p-4"><div className="card" style={{maxWidth:380,width:'100%'}}>
+ <img src={db.config.logo||LOGO} style={{width:"100%",maxWidth:280,margin:"0 auto 8px",display:"block",background:"#fff",borderRadius:6}}/><h1 className="text-4xl mb-1" style={{lineHeight:1}}>Mahifrenos Tandazo</h1><p className="mb-4" style={{color:'var(--mu)'}}>Contabilidad y punto de venta</p>
+ <Field l="Usuario"><input className="inp" value={u} onChange={e=>setU(e.target.value)}/></Field><div className="h-2"/>
+ <Field l="Contraseña"><input type="password" className="inp" value={p} onChange={e=>setP(e.target.value)} onKeyDown={e=>e.key==='Enter'&&go(u,p)}/></Field>
+ <button className="btn w-full mt-3" disabled={busy} onClick={()=>go(u,p)}>{busy?'Ingresando…':'Ingresar'}</button></div></div>}
+
+const TABS=[['inicio','🏠 Inicio',1],['proformas','📄 Proformas',1],['ventas','🧾 Facturas',1],['productos','🔧 Productos',0],['inventario','📦 Inventario',0],['clientes','👥 Clientes',1],['caja','💵 Caja',1],['reportes','📊 Reportes',0],['sri','🏛 Comprobantes SRI',0],['config','⚙ Configuración',0],['usuarios','🔒 Usuarios',0]];
+const sesion=u=>({...u,name:u.nombre,role:u.rol});
+function App(){
+ const [db,setDbR]=useState(seed),[user,setUser]=useState(null),[tab,setTab]=useState('inicio'),[prev,setPrev]=useState(null),[menu,setMenu]=useState(false),[listo,setListo]=useState(false),[clave,setClave]=useState(false),[guardando,setGuardando]=useState('');
+ const ver=useRef(0),pend=useRef(null),ocupado=useRef(false);
+ // Guardado en el servidor con control de versión (evita que dos equipos se sobrescriban).
+ const flush=async()=>{if(ocupado.current||!pend.current)return;ocupado.current=true;const data=pend.current;pend.current=null;setGuardando('Guardando…');
+  try{const r=await api('/estado',{method:'PUT',body:{data,version:ver.current}});ver.current=r.version;setGuardando('')}
+  catch(e){if(e.status===409){alert(e.message);const s=await api('/estado');ver.current=s.version;setDbR(norm(s.data));setGuardando('')}
+   else{pend.current=pend.current||data;setGuardando('Sin conexión: cambios pendientes de guardar');setTimeout(flush,5000)}}
+  ocupado.current=false;if(pend.current)flush()};
+ const setDb=nd=>{setDbR(nd);pend.current=nd;flush()};
+ const log=(nd,text)=>{auditar(text)};
+ const cargarEstado=async()=>{const s=await api('/estado');ver.current=s.version;
+  if(s.data){setDbR(norm(s.data));return}
+  // Primer uso con servidor: ofrece migrar los datos que estaban guardados solo en este navegador.
+  let local=null;try{local=JSON.parse(localStorage.getItem('mht_db')||'null')}catch(e){}
+  const inicial=norm(local&&confirm('Se encontraron datos guardados en este navegador (versión anterior). ¿Deseas importarlos al servidor? Las contraseñas antiguas NO se importan.')?local:null);
+  setDbR(inicial);pend.current=inicial;await flush();if(local)localStorage.removeItem('mht_db')};
+ useEffect(()=>{if(!sessionStorage.getItem('mht_tok')){setListo(true);return}
+  api('/auth/me').then(r=>cargarEstado().then(()=>setUser(sesion(r.usuario)))).catch(()=>{}).finally(()=>setListo(true))},[]);
+ if(!listo)return <div className="p-6">Cargando…</div>;
+ if(!user)return <Login db={db} onLogin={async u=>{try{await cargarEstado();setUser(sesion(u));setTab('inicio')}catch(e){alert(errMsg(e))}}}/>;
+ const salir=()=>{auditar('Cerró sesión');sessionStorage.removeItem('mht_tok');setUser(null)};
+ const admin=user.role==='Administrador',tabs=TABS.filter(t=>admin||t[2]);
+ const p={db,setDb,user,log,setPrev};
+ return <div className="flex min-h-screen"><aside className={(menu?'':'hidden md:block ')+'np'} style={{background:'#1d2125',width:230,flexShrink:0,position:'sticky',top:0,height:'100vh',overflow:'auto'}}>
+ <div className="p-4" style={{color:'#fff'}}>{db.config.logo&&<img src={db.config.logo} style={{width:"100%",background:"#fff",borderRadius:6,marginBottom:8}}/>}<div className="hd text-2xl" style={{lineHeight:1}}>{db.config.name}</div><div className="text-xs" style={{color:'#9aa4ab'}}>{user.name} · {user.role}</div></div>
+ {tabs.map(([k,l])=><button key={k} className={'nav'+(tab===k?' on':'')} onClick={()=>{setTab(k);setMenu(false)}}>{l}</button>)}
+ <button className="nav" onClick={()=>setClave(true)}>🔑 Cambiar contraseña</button>
+ <button className="nav" onClick={salir}>↩ Salir</button></aside>
+ <main className="flex-1 p-4" style={{minWidth:0}}><div className="np flex items-center gap-3 mb-3"><button className="btn g md:hidden" onClick={()=>setMenu(!menu)}>☰</button><h2 className="text-3xl">{tabs.find(t=>t[0]===tab)?.[1].replace(/^\S+\s/,'')}</h2>{guardando&&<span className="text-sm" style={{color:'#b7791f'}}>{guardando}</span>}</div>
+ {tab==='inicio'&&<Home db={db} go={setTab}/>}{tab==='proformas'&&<Sales kind="proforma" {...p}/>}{tab==='ventas'&&<Sales kind="venta" {...p}/>}
+ {admin&&tab==='productos'&&<Products {...p}/>}{admin&&tab==='inventario'&&<Inventory {...p}/>}{tab==='clientes'&&<Clients {...p}/>}{tab==='caja'&&<Cash {...p}/>}
+ {admin&&tab==='reportes'&&<Reports db={db}/>}{admin&&tab==='sri'&&<ComprobantesSri/>}{admin&&tab==='config'&&<Config {...p}/>}{admin&&tab==='usuarios'&&<Users/>}</main>
+ {prev&&<Preview d={prev} cfg={db.config} close={()=>setPrev(null)}/>}{clave&&<CambiarClave close={()=>setClave(false)}/>}</div>}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script></body></html>
