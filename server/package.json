@@ -7,7 +7,8 @@
     "test": "node --test --test-concurrency=1 test/sri.test.js test/api.test.js",
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "respaldo": "node scripts/respaldo.js"
+    "respaldo": "node scripts/respaldo.js",
+    "restablecer-clave": "node scripts/restablecer-clave.js"
   },
   "license": "ISC",
   "dependencies": {
