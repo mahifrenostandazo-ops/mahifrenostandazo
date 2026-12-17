@@ -401,6 +401,14 @@ function CambiarClave({close}){const [a,setA]=useState(''),[n,setN]=useState('')
  <Field l="Contraseña actual"><input type="password" className="inp" value={a} onChange={e=>setA(e.target.value)}/></Field><Field l="Nueva (mín. 8, letras y números)"><input type="password" autoComplete="new-password" className="inp" value={n} onChange={e=>setN(e.target.value)}/></Field><Field l="Repetir nueva"><input type="password" autoComplete="new-password" className="inp" value={n2} onChange={e=>setN2(e.target.value)}/></Field>
  <div className="flex gap-2 mt-3"><button className="btn" onClick={go}>Guardar</button><button className="btn g" onClick={close}>Cancelar</button></div></div></div>}
 
+// Muestra dónde se guarda solo el Excel de ventas y a qué hora se actualizó.
+function ExcelAuto(){const [s,setS]=useState(null);
+ useEffect(()=>{let vivo=true;const f=()=>api('/reportes/excel-auto').then(x=>{if(vivo)setS(x)}).catch(()=>{});f();const t=setInterval(f,20000);return()=>{vivo=false;clearInterval(t)}},[]);
+ if(!s||!s.activo)return <span/>;
+ return <div className="text-sm" style={{color:s.error?'var(--ac)':'var(--mu)'}}>
+  📁 El Excel se guarda solo en <b style={{userSelect:'all'}}>{s.archivo}</b>{s.ultima&&<> · actualizado {new Date(s.ultima).toLocaleTimeString('es-EC',{hour:'2-digit',minute:'2-digit'})}</>}
+  {s.error&&<div>⚠ {s.error}</div>}</div>}
+
 function Home({db,go,admin}){
  const n=new Date();
  // Totales por día, mes y año (sin anuladas). Proformas: activas y convertidas en factura.
@@ -418,7 +426,7 @@ function Home({db,go,admin}){
   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{[['Hoy','dia'],['Esta semana','semana'],['Este mes','mes'],['Este año ('+n.getFullYear()+')','anio']].map(([l,k])=><div key={k} style={{background:'var(--bg)',borderRadius:8,padding:'10px 12px'}}>
    <div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{$(r[k][0])}</div><div className="text-sm" style={{color:'var(--mu)'}}>{r[k][1]} {r[k][1]===1?unidad[0]:unidad[1]}</div></div>)}</div></div>;
  return <div>
- {admin&&<div className="flex justify-end mb-2"><button className="btn" title="Historial de ventas por día, semana, mes y año, con el detalle de facturas y proformas" onClick={()=>abrirArchivo('/reportes/ventas.xlsx','ventas-'+new Date().toLocaleDateString('en-CA')+'.xlsx')}>📊 Descargar Excel de ventas</button></div>}
+ {admin&&<div className="flex items-center justify-between gap-2 flex-wrap mb-2"><ExcelAuto/><button className="btn" title="Historial de ventas por día, semana, mes y año, con el detalle de facturas y proformas" onClick={()=>abrirArchivo('/reportes/ventas.xlsx','ventas-'+new Date().toLocaleDateString('en-CA')+'.xlsx')}>📊 Descargar Excel de ventas</button></div>}
  <Seccion titulo="📄 Total en proformas" color="#0d9488" r={pf} unidad={['proforma','proformas']}/>
  <Seccion titulo="🧾 Total de ventas en facturas" color="#3b82f6" r={fa} unidad={['factura','facturas']}/>
  <div className="grid grid-cols-2 gap-3 mb-3">{[['Saldo en caja',$(bal(db.cash))],['Stock bajo',low.length]].map(([l,x])=><div key={l} className="card"><div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{x}</div></div>)}</div>

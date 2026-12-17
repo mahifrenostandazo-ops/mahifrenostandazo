@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 const { db } = require('../db');
 const { firmarToken, requerirSesion, soloAdmin } = require('../auth');
 const { auditar } = require('../auditoria');
+const excelAuto = require('../reportes/excelAuto');
 
 const r = express.Router();
 const ROLES = ['Administrador', 'Vendedor'];
@@ -110,6 +111,7 @@ r.put('/estado', async (req, res) => {
   }
   const n = await db('app_state').where({ id: 1, version: Number(version) }).update({ data: texto, version: fila.version + 1, updated_at: new Date() });
   if (!n) return res.status(409).json({ error: 'Otro usuario modificó los datos. Se recargará la información.', version: fila.version });
+  excelAuto.programar(); // actualiza el Excel de ventas guardado en la carpeta
   res.json({ version: fila.version + 1 });
 });
 

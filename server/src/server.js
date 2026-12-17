@@ -12,6 +12,8 @@ const emision = require('./sri/emision');
   // Contingencia: reintenta envíos pendientes al iniciar y luego periódicamente.
   emision.procesarPendientes().catch((e) => console.error('Pendientes SRI:', e.message));
   emision.iniciarWorker();
+  // Excel de ventas guardado solo en la carpeta del negocio (si está activado).
+  require('./reportes/excelAuto').iniciar();
 })().catch((e) => {
   console.error('No se pudo iniciar el servidor:', e.message);
   process.exit(1);

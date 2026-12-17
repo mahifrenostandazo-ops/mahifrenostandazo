@@ -2,6 +2,7 @@
 // Configuración central. Todos los secretos vienen de variables de entorno (.env en local,
 // panel del hosting en producción). Nunca se envían al navegador.
 const path = require('path');
+const os = require('os');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env'), quiet: true });
 
 const env = process.env;
@@ -28,6 +29,9 @@ module.exports = {
   // Contraseña inicial del usuario "admin" (solo se usa si no existe ningún usuario).
   adminInitialPassword: env.ADMIN_INITIAL_PASSWORD || '',
   corsOrigin: env.CORS_ORIGIN || '',
+  // Carpeta donde se guarda solo el Excel de ventas. En la computadora del negocio, por defecto
+  // Documentos\Mahifrenos\Ventas; en la nube queda desactivado salvo que se defina CARPETA_EXCEL.
+  carpetaExcel: isTest ? '' : (env.CARPETA_EXCEL || (env.NODE_ENV === 'production' ? '' : path.join(os.homedir(), 'Documents', 'Mahifrenos', 'Ventas'))),
   sri: {
     // Tiempo de espera entre recepción RECIBIDA y consulta de autorización (ficha técnica 7.4: parametrizable).
     esperaAutorizacionMs: Number(env.SRI_ESPERA_AUTORIZACION_MS || 3000),

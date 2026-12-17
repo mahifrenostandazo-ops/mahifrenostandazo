@@ -158,3 +158,34 @@ test('reporte de ventas por tarifa', async () => {
   assert.ok(r.body.cantidad >= 4);
   assert.ok(r.body.porTarifa.find((t) => t.codigo === '4'));
 });
+
+test('Excel automático: guarda ventas.xlsx y la copia del día; avisa si el archivo está bloqueado', async () => {
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const config = require('../src/config');
+  const excelAuto = require('../src/reportes/excelAuto');
+  const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'excel-auto-'));
+  config.carpetaExcel = carpeta;
+  try {
+    const estado = await request(app).get('/api/estado').set(auth(admin));
+    const datos = { ...(estado.body.data || {}), docs: [{ id: 'v1', type: 'venta', num: 'N-1', date: new Date().toISOString(), total: 11.5, tax: 1.5, dsc: 0, status: 'activa', clientName: 'Cliente' }] };
+    assert.equal((await request(app).put('/api/estado').set(auth(admin)).send({ data: datos, version: estado.body.version })).status, 200);
+    await excelAuto.guardarAhora();
+    const hoy = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+    assert.ok(fs.statSync(path.join(carpeta, 'ventas.xlsx')).size > 1000);
+    assert.ok(fs.existsSync(path.join(carpeta, 'historial', `ventas-${hoy}.xlsx`)));
+    const i = (await request(app).get('/api/reportes/excel-auto').set(auth(admin))).body;
+    assert.equal(i.activo, true);
+    assert.equal(i.error, '');
+    assert.ok(i.ultima);
+    assert.equal((await request(app).get('/api/reportes/excel-auto').set(auth(vendedor))).status, 403);
+    // Si en lugar del archivo hay algo que no se puede reemplazar, avisa sin romper nada.
+    fs.rmSync(path.join(carpeta, 'ventas.xlsx'));
+    fs.mkdirSync(path.join(carpeta, 'ventas.xlsx'));
+    await excelAuto.guardarAhora();
+    assert.match(excelAuto.info().error, /ventas\.xlsx/);
+    assert.equal(fs.readdirSync(carpeta).filter((n) => n.endsWith('.tmp')).length, 0);
+  } finally {
+    config.carpetaExcel = '';
+    fs.rmSync(carpeta, { recursive: true, force: true });
+  }
+});

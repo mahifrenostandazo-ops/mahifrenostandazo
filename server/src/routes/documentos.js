@@ -5,7 +5,9 @@ const { db } = require('../db');
 const { requerirSesion, soloAdmin } = require('../auth');
 const { auditar } = require('../auditoria');
 const { generarDocumentoComercial, TIPOS } = require('../pdf/comercial');
-const { generarExcelVentas } = require('../reportes/excelVentas');
+const excelAuto = require('../reportes/excelAuto');
+
+const { excelDesdeBase } = excelAuto;
 
 const r = express.Router();
 
@@ -26,21 +28,15 @@ r.get('/documentos/:tipo/:id/pdf', requerirSesion, async (req, res) => {
 
 // Excel con el historial de ventas por día, semana, mes y año (solo administradores).
 r.get('/reportes/ventas.xlsx', requerirSesion, soloAdmin, async (req, res) => {
-  const fila = await db('app_state').where({ id: 1 }).first();
-  const estado = fila ? JSON.parse(fila.data || '{}') : {};
-  const docs = estado.docs || [];
-  const refs = docs.filter((d) => d.fe).map((d) => d.id);
-  const estadosSri = new Map();
-  for (let i = 0; i < refs.length; i += 500) {
-    const filas = await db('comprobantes').whereIn('ref_local', refs.slice(i, i + 500)).select('ref_local', 'estado');
-    for (const c of filas) estadosSri.set(c.ref_local, c.estado);
-  }
-  const xlsx = await generarExcelVentas(docs, estadosSri, { negocio: estado.config?.name });
-  await auditar(req, 'EXCEL_VENTAS', `${docs.length} documentos`);
+  const { xlsx, total } = await excelDesdeBase();
+  await auditar(req, 'EXCEL_VENTAS', `${total} documentos`);
   const hoy = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="ventas-${hoy}.xlsx"`);
   res.send(xlsx);
 });
+
+// Dónde y cuándo se guardó solo el Excel (para el aviso de Inicio).
+r.get('/reportes/excel-auto', requerirSesion, soloAdmin, (req, res) => res.json(excelAuto.info()));
 
 module.exports = r;
