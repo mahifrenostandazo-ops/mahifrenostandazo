@@ -82,11 +82,13 @@ function AccionesFE({fe}){
  const enviar=async()=>{const m=prompt('Correo del cliente (vacío = el registrado):','');if(m===null)return;try{await api('/comprobantes/'+fe.id+'/email',{method:'POST',body:m.trim()?{email:m.trim()}:{}});alert('Factura enviada por correo.')}catch(e){alert(errMsg(e))}};
  return <><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/ride')}>📄 RIDE (PDF)</button><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/xml',fe.clave+'.xml')}>⬇ XML</button>{fe.estado==='AUTORIZADO'&&<button className="btn g" onClick={enviar}>✉ Enviar por correo</button>}</>}
 
-function Preview({d,cfg,close}){const [fmt,setFmt]=useState('ticket');
+function Preview({d,cfg,close}){const [fmt,setFmt]=useState(d.fe?'a4':'ticket');
+ // Las facturas electrónicas en A4 se imprimen con el RIDE oficial (PDF tamaño A4).
+ const imprimir=()=>{if(d.fe&&fmt==='a4')abrirArchivo('/comprobantes/'+d.fe.id+'/ride');else window.print()};
  return <div className="ov"><div style={{maxWidth:520,width:'100%'}}>
  <div className="np card" style={{display:'flex',gap:8,marginBottom:8,flexWrap:'wrap'}}>
  <select className="inp" style={{width:'auto'}} value={fmt} onChange={e=>setFmt(e.target.value)}><option value="ticket">Ticket 80 mm</option><option value="a4">A4</option></select>
- <button className="btn" onClick={()=>window.print()}>🖨 Imprimir</button>{d.fe&&<AccionesFE fe={d.fe}/>}<button className="btn g" onClick={close}>Cerrar</button></div>
+ <button className="btn" onClick={imprimir}>🖨 Imprimir{d.fe&&fmt==='a4'?' factura A4':''}</button>{d.fe&&<AccionesFE fe={d.fe}/>}<button className="btn g" onClick={close}>Cerrar</button></div>
  <Receipt d={d} cfg={cfg} fmt={fmt}/></div></div>}
 
 const Field=({l,children})=><label className="block text-sm"><span style={{color:'var(--mu)'}}>{l}</span>{children}</label>;
@@ -289,7 +291,7 @@ function Config({db,setDb,log}){
  const save=()=>{const nd={...db,config:{...c}};log(nd,'Actualizó configuración');setDb(nd);alert('Configuración guardada')};
  const respaldo=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}));a.download='respaldo-mahifrenos-'+new Date().toISOString().slice(0,10)+'.json';a.click();auditar('Descargó respaldo de datos')};
  return <div><div className="grid md:grid-cols-2 gap-3"><div className="card"><h3 className="text-lg mb-2">Datos del negocio (tickets y proformas)</h3><div className="grid gap-2">
- {[['name','Nombre comercial'],['ruc','RUC (se muestra en tickets)'],['addr','Dirección'],['tel','Teléfono'],['foot','Mensaje al pie']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={c[k]||''} onChange={e=>setC({...c,[k]:e.target.value})}/></Field>)}
+ {[['name','Nombre comercial'],['ruc','RUC (se muestra en tickets)'],['addr','Dirección'],['tel','Teléfono'],['email','Correo electrónico (sale en la factura A4)'],['foot','Mensaje al pie (también en observaciones de la factura)']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={c[k]||''} onChange={e=>setC({...c,[k]:e.target.value})}/></Field>)}
  <p className="text-sm" style={{color:'var(--mu)'}}>El IVA ahora se define por producto (Productos → Tarifa de IVA).</p>
  <Field l="Logo de la empresa"><input type="file" accept="image/*" onChange={logo}/></Field>{c.logo&&<img src={c.logo} style={{maxHeight:70}}/>}
  <button className="btn" onClick={save}>Guardar configuración</button></div></div>

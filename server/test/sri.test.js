@@ -128,3 +128,27 @@ test('firma: contraseña incorrecta da error claro', () => {
   const { buffer } = p12DePrueba();
   assert.throws(() => abrirP12(buffer, 'mala'), /contraseña incorrecta/);
 });
+
+test('letras: total de la factura en palabras', () => {
+  const { numeroALetras } = require('../src/sri/letras');
+  assert.equal(numeroALetras(20.7), 'VEINTE CON 70/100 DÓLARES');
+  assert.equal(numeroALetras(100), 'CIEN CON 00/100 DÓLARES');
+  assert.equal(numeroALetras(1521.05), 'MIL QUINIENTOS VEINTIUNO CON 05/100 DÓLARES');
+  assert.equal(numeroALetras(21000), 'VEINTIÚN MIL CON 00/100 DÓLARES');
+  assert.equal(numeroALetras(2345678.99), 'DOS MILLONES TRESCIENTOS CUARENTA Y CINCO MIL SEISCIENTOS SETENTA Y OCHO CON 99/100 DÓLARES');
+});
+
+test('RIDE A4: una hoja con pocos productos y varias hojas con muchos', async () => {
+  const { generarRide } = require('../src/sri/ride');
+  const base = calcularFactura(entradaFactura()).datos;
+  const emisor = { ruc: '1790012345001', razon_social: 'EMPRESA DE PRUEBA', dir_matriz: 'Quito', obligado_contabilidad: false, regimen: 'GENERAL' };
+  const comp = (datos) => ({ datos: JSON.stringify({ ...datos, emisor, establecimiento: { direccion: 'Quito' } }), estab: '001', pto_emi: '001', secuencial: '000000001',
+    clave_acceso: '1'.repeat(49), fecha_emision: '01/01/2026', ambiente: 1, estado: 'AUTORIZADO', numero_autorizacion: '1'.repeat(49), fecha_autorizacion: '2026-01-01T10:00:00-05:00' });
+  const paginas = (pdf) => (pdf.toString('latin1').match(/\/Type \/Page\b/g) || []).length;
+  const opciones = { contacto: {}, logo: null };
+  const corto = await generarRide(comp(base), opciones);
+  assert.equal(corto.subarray(0, 4).toString(), '%PDF');
+  assert.equal(paginas(corto), 1);
+  const muchos = { ...base, detalles: Array.from({ length: 60 }, (_, i) => ({ ...base.detalles[0], descripcion: `Producto ${i} con una descripción bastante larga que ocupa varias líneas en la tabla del detalle` })) };
+  assert.ok(paginas(await generarRide(comp(muchos), opciones)) >= 3);
+});
