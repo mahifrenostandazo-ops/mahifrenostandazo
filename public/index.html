@@ -37,7 +37,7 @@ const seed=()=>({
  config:{name:'Mahifrenos Tandazo',ruc:'',addr:'',tel:'',foot:'Gracias por su compra.',logo:LOGO},
  products:[],
  clients:[{id:'c0',name:'Consumidor Final',ci:'9999999999999',tel:'',addr:'',email:'',freq:false,disc:0}],
- docs:[],moves:[],closings:[],seq:{venta:1,proforma:1},
+ docs:[],moves:[],closings:[],seq:{venta:1,proforma:1,cotizacion:1},
  cash:{open:false,openAmt:0,movs:[]}
 });
 const norm=d=>{d={...seed(),...(d||{})};delete d.users;delete d.audit;if(!d.config.logo)d.config.logo=LOGO;d.clients=d.clients.map(c=>c.id==='c0'?{...c,ci:'9999999999999'}:c);return d};
@@ -69,7 +69,7 @@ const totals=(lines,disc)=>{let sub=0,dsc=0;const g={};
 function Receipt({d,cfg,fmt}){const w=fmt==='ticket'?'80mm':'100%';
  return <div className="rc pa" style={{width:w,maxWidth:'100%',margin:'0 auto'}}>
  <div style={{textAlign:'center'}}>{cfg.logo&&<img src={cfg.logo} style={{maxHeight:80,maxWidth:'100%',margin:'0 auto 4px'}}/>}<b style={{fontSize:15}}>{cfg.name}</b><div>RUC: {cfg.ruc}</div><div>{cfg.addr}</div><div>Tel: {cfg.tel}</div></div>
- <hr/><div><b>{d.type==='proforma'?'PROFORMA':d.fe?'FACTURA No.':'NOTA DE VENTA'} {d.num}</b>{d.status==='anulada'&&<b style={{color:'red'}}> — ANULADA</b>}</div>
+ <hr/><div><b>{d.type==='proforma'?'PROFORMA':d.type==='cotizacion'?'COTIZACIÓN':d.fe?'FACTURA No.':'NOTA DE VENTA'} {d.num}</b>{d.status==='anulada'&&<b style={{color:'red'}}> — ANULADA</b>}</div>
  {d.fe&&<div style={{fontSize:10,wordBreak:'break-all'}}>Clave de acceso / autorización: {d.fe.clave}<br/>Estado SRI: {(ESTADOS[d.fe.estado]||[d.fe.estado])[0]}</div>}
  <div>Fecha: {dt(d.date)}</div><div>Cliente: {d.clientName}</div><div>Atendió: {d.user}</div>
  <table style={{marginTop:6}}><thead><tr><th>Cant</th><th>Descripción</th><th style={{textAlign:'right'}}>P.U.</th><th style={{textAlign:'right'}}>Total</th></tr></thead>
@@ -82,8 +82,11 @@ function AccionesFE({fe}){
  const enviar=async()=>{const m=prompt('Correo del cliente (vacío = el registrado):','');if(m===null)return;try{await api('/comprobantes/'+fe.id+'/email',{method:'POST',body:m.trim()?{email:m.trim()}:{}});alert('Factura enviada por correo.')}catch(e){alert(errMsg(e))}};
  return <><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/ride')}>📄 RIDE (PDF)</button><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/xml',fe.clave+'.xml')}>⬇ XML</button>{fe.estado==='AUTORIZADO'&&<button className="btn g" onClick={enviar}>✉ Enviar por correo</button>}</>}
 
-// Ruta del PDF A4 de un documento: RIDE de la factura electrónica o proforma.
-const rutaA4=d=>d.fe?'/comprobantes/'+d.fe.id+'/ride':d.type==='proforma'?'/documentos/proforma/'+d.id+'/pdf':null;
+// Ruta del PDF A4 de un documento: RIDE de la factura electrónica, proforma o cotización.
+const rutaA4=d=>d.fe?'/comprobantes/'+d.fe.id+'/ride':['proforma','cotizacion'].includes(d.type)?'/documentos/'+d.type+'/'+d.id+'/pdf':null;
+const NOMBRE_DOC={venta:'Venta',proforma:'Proforma',cotizacion:'Cotización'};
+// Numeración: PF-0001 (proformas), COT-000001 (cotizaciones, como en el boceto), NV-0001.
+const numeroDoc=(kind,n)=>kind==='cotizacion'?'COT-'+String(n).padStart(6,'0'):(kind==='venta'?'NV-':'PF-')+String(n).padStart(4,'0');
 // Muestra el PDF A4 dentro de la ventana.
 function VistaPdf({ruta,marco}){const [u,setU]=useState(null);const [err,setErr]=useState('');
  useEffect(()=>{let url;api(ruta).then(b=>{url=URL.createObjectURL(b);setU(url)}).catch(e=>setErr(errMsg(e)));return()=>{if(url)URL.revokeObjectURL(url)}},[ruta]);
@@ -98,7 +101,7 @@ function Preview({d,cfg,close}){const ruta=rutaA4(d);const [fmt,setFmt]=useState
  return <div className="ov"><div style={{maxWidth:enA4?860:520,width:'100%'}}>
  <div className="np card" style={{display:'flex',gap:8,marginBottom:8,flexWrap:'wrap'}}>
  <select className="inp" style={{width:'auto'}} value={fmt} onChange={e=>setFmt(e.target.value)}><option value="ticket">Ticket 80 mm</option><option value="a4">A4</option></select>
- <button className="btn" onClick={imprimir}>🖨 Imprimir{enA4?(d.fe?' factura A4':' proforma A4'):''}</button>{d.fe&&<AccionesFE fe={d.fe}/>}{!d.fe&&ruta&&<button className="btn g" onClick={()=>abrirArchivo(ruta)}>📄 PDF</button>}<button className="btn g" onClick={close}>Cerrar</button></div>
+ <button className="btn" onClick={imprimir}>🖨 Imprimir{enA4?(d.fe?' factura A4':d.type==='cotizacion'?' cotización A4':' proforma A4'):''}</button>{d.fe&&<AccionesFE fe={d.fe}/>}{!d.fe&&ruta&&<button className="btn g" onClick={()=>abrirArchivo(ruta)}>📄 PDF</button>}<button className="btn g" onClick={close}>Cerrar</button></div>
  {enA4?<VistaPdf ruta={ruta} marco={marco}/>:<Receipt d={d} cfg={cfg} fmt={fmt}/>}</div></div>}
 
 const ICONO_PAGO={Efectivo:'💵',Transferencia:'🏦','Tarjeta de débito':'💳','Tarjeta de crédito':'💳'};
@@ -134,6 +137,9 @@ function DocForm({kind,db,setDb,user,edit,done,log}){
  const [lines,setLines]=useState(edit?.lines||[]);
  const [disc,setDisc]=useState(edit?.disc||0);
  const [pay,setPay]=useState('Efectivo');
+ const cot=kind==='cotizacion';
+ // Condiciones comerciales de la cotización (salen en el PDF A4).
+ const [cond,setCond]=useState({pay:edit?.pay&&cot?edit.pay:'Contado',entrega:edit?.entrega||'Inmediata, según disponibilidad',contacto:edit?.contacto||'',obs:edit?.obs||''});
  const [q,setQ]=useState('');
  const cl=db.clients.find(c=>c.id===cid)||db.clients[0];
  const pickClient=id=>{setCid(id);const c=db.clients.find(x=>x.id===id);if(c?.freq)setDisc(c.disc);else if(!edit)setDisc(0)};
@@ -147,17 +153,18 @@ function DocForm({kind,db,setDb,user,edit,done,log}){
   if(lines.some(l=>!(l.qty>0)))return alert('Las cantidades deben ser mayores a 0.');
   if(!(+disc>=0&&+disc<=100))return alert('Descuento inválido.');
   if(kind==='venta'&&!db.cash.open)return alert('Abre la caja antes de vender.');
-  let nd={...db};const base={type:kind,clientId:cl.id,clientName:cl.name,lines,disc:+disc||0,...t,pay,user:user.name};
+  let nd={...db};const base={type:kind,clientId:cl.id,clientName:cl.name,lines,disc:+disc||0,...t,pay,user:user.name,
+   ...(cot?{pay:cond.pay.trim()||'Contado',entrega:cond.entrega.trim(),contacto:cond.contacto.trim(),obs:cond.obs.trim()}:{})};
   if(kind==='venta'&&!edit){setBusy(true);
    try{const r=await facturar(db,{id:uid(),date:now(),status:'activa',...base},user,idem,punto);nd={...r.db,docs:[r.doc,...r.db.docs]};
     log(nd,'Factura '+r.doc.num+' '+$(r.doc.total)+' — '+r.c.estado);setDb(nd);avisoSri(r.c);done(r.doc)}
    catch(e){alert(errMsg(e))}finally{setBusy(false)}return}
   let doc;
   if(edit){doc={...edit,...base};nd.docs=db.docs.map(d=>d.id===edit.id?doc:d)}
-  else{const n=db.seq[kind];doc={id:uid(),num:(kind==='venta'?'NV-':'PF-')+String(n).padStart(4,'0'),date:now(),status:'activa',...base};nd.docs=[doc,...db.docs];nd.seq={...db.seq,[kind]:n+1}}
+  else{const n=db.seq[kind]||1;doc={id:uid(),num:numeroDoc(kind,n),date:now(),status:'activa',...base};nd.docs=[doc,...db.docs];nd.seq={...db.seq,[kind]:n+1}}
   if(kind==='venta'){const r=sell(nd,doc,user);if(r.err)return alert(r.err);nd=r.db}
-  log(nd,(kind==='venta'?'Venta ':'Proforma ')+doc.num+' '+$(doc.total));setDb(nd);done(doc)};
- return <div className="card"><h3 className="text-xl mb-2">{edit?'Editar ':'Nueva '}{kind==='venta'?'factura electrónica':'proforma'}</h3>
+  log(nd,NOMBRE_DOC[kind]+' '+doc.num+' '+$(doc.total));setDb(nd);done(doc)};
+ return <div className="card"><h3 className="text-xl mb-2">{edit?'Editar ':'Nueva '}{kind==='venta'?'factura electrónica':cot?'cotización':'proforma'}</h3>
  {kind==='venta'&&(puntos.length?puntos.length>1&&<div className="mb-2" style={{maxWidth:320}}><Field l="Punto de emisión"><select className="inp" value={punto} onChange={e=>setPunto(e.target.value)}>{puntos.map(x=><option key={x.id} value={x.id}>{x.nombre}</option>)}</select></Field></div>
   :<div className="card mb-2" style={{borderColor:'var(--ac)'}}>Para facturar, un administrador debe configurar el emisor, el certificado de firma y un punto de emisión en Configuración.</div>)}
  <div className="grid md:grid-cols-2 gap-3">
@@ -171,7 +178,13 @@ function DocForm({kind,db,setDb,user,edit,done,log}){
  <Field l="Descuento %"><input type="number" className="inp" value={disc} onChange={e=>setDisc(e.target.value)}/></Field>
  {kind==='venta'&&<Field l="Forma de pago (sale en la factura)"><BotonesPago valor={pay} onChange={setPay}/></Field>}
  <div className="text-right">Subtotal {$(t.sub)} · Desc. -{$(t.dsc)} · IVA {$(t.tax)}<div className="hd text-3xl">{$(t.total)}</div></div></div>
- <div className="flex gap-2 mt-3"><button className="btn" disabled={busy} onClick={save}>{busy?'Firmando y enviando al SRI…':kind==='venta'?'Cobrar y emitir factura':'Guardar proforma'}</button><button className="btn g" onClick={()=>done(null)}>Cancelar</button></div></div>}
+ {cot&&<div className="grid md:grid-cols-2 gap-3 mt-3">
+  <Field l="Forma de pago ofrecida"><input className="inp" maxLength={60} list="pagos-cot" value={cond.pay} onChange={e=>setCond({...cond,pay:e.target.value})}/></Field>
+  <datalist id="pagos-cot">{['Contado','Efectivo','Transferencia','Tarjeta de crédito','Crédito 30 días','50% de anticipo y 50% contra entrega'].map(x=><option key={x} value={x}/>)}</datalist>
+  <Field l="Tiempo de entrega"><input className="inp" maxLength={60} value={cond.entrega} onChange={e=>setCond({...cond,entrega:e.target.value})}/></Field>
+  <Field l="Solicitado por (persona de contacto, opcional)"><input className="inp" maxLength={80} value={cond.contacto} onChange={e=>setCond({...cond,contacto:e.target.value})}/></Field>
+  <Field l="Observaciones de esta cotización (garantía, alcance…)"><input className="inp" maxLength={800} value={cond.obs} onChange={e=>setCond({...cond,obs:e.target.value})}/></Field></div>}
+ <div className="flex gap-2 mt-3"><button className="btn" disabled={busy} onClick={save}>{busy?'Firmando y enviando al SRI…':kind==='venta'?'Cobrar y emitir factura':cot?'Guardar cotización':'Guardar proforma'}</button><button className="btn g" onClick={()=>done(null)}>Cancelar</button></div></div>}
 
 function sell(db,doc,user){
  for(const l of doc.lines){const p=db.products.find(x=>x.id===l.pid);if(!p||p.stock<l.qty)return{err:'Stock insuficiente: '+l.name}}
@@ -203,22 +216,27 @@ function Sales({kind,db,setDb,user,log,setPrev}){
  const convert=d=>{if(!db.cash.open)return alert('Abre la caja primero.');setPedirPago(d)};
  const convertir=async(d,pay)=>{setPedirPago(null);setConv(d.id);
   try{const r=await facturar(db,{...d,id:uid(),type:'venta',date:now(),pay,user:user.name,status:'activa',from:d.num},user,'conv-'+d.id,punto);
-   const nd={...r.db,docs:[r.doc,...r.db.docs.map(x=>x.id===d.id?{...x,status:'convertida'}:x)]};log(nd,'Convirtió '+d.num+' en factura '+r.doc.num+' — '+r.c.estado);setDb(nd);avisoSri(r.c);setPrev(r.doc)}
+   const nd={...r.db,docs:[r.doc,...r.db.docs.map(x=>x.id===d.id?{...x,status:'convertida',to:r.doc.num}:x)]};log(nd,'Convirtió '+d.num+' en factura '+r.doc.num+' — '+r.c.estado);setDb(nd);avisoSri(r.c);setPrev(r.doc)}
   catch(e){alert(errMsg(e))}finally{setConv(null)}};
+ // Cotización aceptada -> proforma (nueva numeración PF-, la cotización queda como convertida).
+ const aProforma=d=>{if(!confirm('¿Crear una proforma con los productos de la cotización '+d.num+'?'))return;const n=db.seq.proforma||1;
+  const {entrega,contacto,obs,...resto}=d;const doc={...resto,id:uid(),type:'proforma',num:numeroDoc('proforma',n),date:now(),status:'activa',user:user.name,from:d.num};
+  const nd={...db,seq:{...db.seq,proforma:n+1},docs:[doc,...db.docs.map(x=>x.id===d.id?{...x,status:'convertida',to:doc.num}:x)]};log(nd,'Convirtió '+d.num+' en proforma '+doc.num);setDb(nd);setPrev(doc)};
  if(mode==='form')return <DocForm {...{kind,db,setDb,user,log,edit}} done={d=>{setMode('list');setEdit(null);if(d&&kind==='venta')setPrev(d)}}/>;
  return <div>{pedirPago&&<div className="ov"><div className="card" style={{maxWidth:420,width:'100%'}}>
- <h3 className="text-lg mb-1">Emitir factura de la proforma {pedirPago.num}</h3>
+ <h3 className="text-lg mb-1">Emitir factura de la {kind==='cotizacion'?'cotización':'proforma'} {pedirPago.num}</h3>
  <p className="text-sm mb-2" style={{color:'var(--mu)'}}>Total {$(pedirPago.total)} · {pedirPago.clientName}. Elige cómo pagó el cliente:</p>
  <div className="grid gap-2">{Object.keys(PAGOS).map(k=><button key={k} className="btn" onClick={()=>convertir(pedirPago,k)}>{ICONO_PAGO[k]} {k}</button>)}
  <button className="btn g" onClick={()=>setPedirPago(null)}>Cancelar</button></div></div></div>}
- <div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:300}} placeholder="Buscar por número o cliente" value={q} onChange={e=>setQ(e.target.value)}/><button className="btn" onClick={()=>{setEdit(null);setMode('form')}}>+ {kind==='venta'?'Nueva factura':'Nueva proforma'}</button></div>
+ <div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:300}} placeholder="Buscar por número o cliente" value={q} onChange={e=>setQ(e.target.value)}/><button className="btn" onClick={()=>{setEdit(null);setMode('form')}}>+ {kind==='venta'?'Nueva factura':kind==='cotizacion'?'Nueva cotización':'Nueva proforma'}</button></div>
  <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Estado</th>{kind==='venta'&&<th>SRI</th>}<th></th></tr></thead><tbody>
- {list.map(d=>{const fe=feDe(d);return <tr key={d.id}><td>{d.num}</td><td>{dt(d.date)}</td><td>{d.clientName}</td><td>{$(d.total)}</td><td style={{color:d.status==='anulada'?'var(--ac)':'inherit'}}>{d.status}{d.reason&&` (${d.reason})`}</td>
+ {list.map(d=>{const fe=feDe(d);return <tr key={d.id}><td>{d.num}</td><td>{dt(d.date)}</td><td>{d.clientName}</td><td>{$(d.total)}</td><td style={{color:d.status==='anulada'?'var(--ac)':'inherit'}}>{d.status}{d.to&&` → ${d.to}`}{d.reason&&` (${d.reason})`}</td>
  {kind==='venta'&&<td>{fe?<Estado e={fe.estado}/>:<span style={{color:'var(--mu)'}}>Nota interna (anterior)</span>}</td>}
  <td className="whitespace-nowrap"><button className="btn g s" onClick={()=>setPrev({...d,fe})}>Ver/Imprimir</button>{' '}
  {fe&&<button className="btn g s" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/ride')}>RIDE</button>}{' '}
  {fe&&fe.estado!=='AUTORIZADO'&&<button className="btn g s" onClick={()=>reintentar(d)}>{PEND.includes(fe.estado)?'Consultar SRI':'Reenviar'}</button>}{' '}
- {kind==='proforma'&&d.status==='activa'&&<><button className="btn g s" onClick={()=>{setEdit(d);setMode('form')}}>Editar</button> <button className="btn s" disabled={conv===d.id} onClick={()=>convert(d)}>{conv===d.id?'Enviando al SRI…':'Convertir en factura'}</button></>}
+ {kind==='cotizacion'&&d.status==='activa'&&<><button className="btn g s" onClick={()=>aProforma(d)}>Convertir en proforma</button> </>}
+ {kind!=='venta'&&d.status==='activa'&&<><button className="btn g s" onClick={()=>{setEdit(d);setMode('form')}}>Editar</button> <button className="btn s" disabled={conv===d.id} onClick={()=>convert(d)}>{conv===d.id?'Enviando al SRI…':'Convertir en factura'}</button></>}
  {kind==='venta'&&d.status==='activa'&&<button className="btn s" onClick={()=>anular(d)}>{fe?'Registrar anulación':'Anular'}</button>}</td></tr>})}
  {!list.length&&<tr><td colSpan="7" style={{color:'var(--mu)'}}>Aún no hay registros.</td></tr>}</tbody></table></div></div>}
 
@@ -308,7 +326,7 @@ function Config({db,setDb,log}){
  const save=()=>{const nd={...db,config:{...c}};log(nd,'Actualizó configuración');setDb(nd);alert('Configuración guardada')};
  const respaldo=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}));a.download='respaldo-mahifrenos-'+new Date().toISOString().slice(0,10)+'.json';a.click();auditar('Descargó respaldo de datos')};
  return <div><div className="grid md:grid-cols-2 gap-3"><div className="card"><h3 className="text-lg mb-2">Datos del negocio (tickets y proformas)</h3><div className="grid gap-2">
- {[['name','Nombre comercial'],['ruc','RUC (se muestra en tickets)'],['addr','Dirección'],['tel','Teléfono'],['email','Correo electrónico (sale en la factura A4)'],['foot','Mensaje al pie (también en observaciones de la factura)'],['validezProforma','Validez de la proforma (días, por defecto 15)'],['notasProforma','Términos de la proforma (garantía, disponibilidad, datos bancarios…)']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={c[k]||''} onChange={e=>setC({...c,[k]:e.target.value})}/></Field>)}
+ {[['name','Nombre comercial'],['ruc','RUC (se muestra en tickets)'],['addr','Dirección'],['tel','Teléfono'],['email','Correo electrónico (sale en la factura A4)'],['foot','Mensaje al pie (también en observaciones de la factura)'],['validezProforma','Validez de la proforma (días, por defecto 15)'],['notasProforma','Términos de la proforma (garantía, disponibilidad, datos bancarios…)'],['validezCotizacion','Validez de la cotización (días, por defecto 15)'],['notasCotizacion','Condiciones de la cotización (garantía, forma de aceptación…)']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={c[k]||''} onChange={e=>setC({...c,[k]:e.target.value})}/></Field>)}
  <p className="text-sm" style={{color:'var(--mu)'}}>El IVA ahora se define por producto (Productos → Tarifa de IVA).</p>
  <Field l="Logo de la empresa"><input type="file" accept="image/*" onChange={logo}/></Field>{c.logo&&<img src={c.logo} style={{maxHeight:70}}/>}
  <button className="btn" onClick={save}>Guardar configuración</button></div></div>
@@ -430,7 +448,7 @@ function Home({db,go,admin}){
  <Seccion titulo="📄 Total en proformas" color="#0d9488" r={pf} unidad={['proforma','proformas']}/>
  <Seccion titulo="🧾 Total de ventas en facturas" color="#3b82f6" r={fa} unidad={['factura','facturas']}/>
  <div className="grid grid-cols-2 gap-3 mb-3">{[['Saldo en caja',$(bal(db.cash))],['Stock bajo',low.length]].map(([l,x])=><div key={l} className="card"><div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{x}</div></div>)}</div>
- <div className="flex gap-2 flex-wrap mb-3">{[['ventas','Nueva venta'],['proformas','Nueva proforma'],['productos','Nuevo producto'],['caja','Caja']].map(([k,l])=><button key={k} className="btn" onClick={()=>go(k)}>{l}</button>)}</div>
+ <div className="flex gap-2 flex-wrap mb-3">{[['ventas','Nueva venta'],['cotizaciones','Nueva cotización'],['proformas','Nueva proforma'],['productos','Nuevo producto'],['caja','Caja']].map(([k,l])=><button key={k} className="btn" onClick={()=>go(k)}>{l}</button>)}</div>
  <div className="grid md:grid-cols-2 gap-3"><div className="card overflow-x-auto"><h3 className="text-lg">Últimas ventas</h3><table className="tb"><tbody>{db.docs.filter(d=>d.type==='venta').slice(0,6).map(d=><tr key={d.id}><td>{d.num}</td><td>{d.clientName}</td><td>{$(d.total)}</td><td>{d.status}</td></tr>)}</tbody></table></div>
  <div className="card"><h3 className="text-lg">Por agotarse</h3><table className="tb"><tbody>{low.map(p=><tr key={p.id}><td>{p.name}</td><td style={{color:'var(--ac)'}}>{p.stock} / mín. {p.min}</td></tr>)}{!low.length&&<tr><td>Todo el inventario está sobre el mínimo.</td></tr>}</tbody></table></div></div></div>}
 
@@ -443,7 +461,7 @@ function Login({db,onLogin}){
  <Field l="Contraseña"><input type="password" className="inp" value={p} onChange={e=>setP(e.target.value)} onKeyDown={e=>e.key==='Enter'&&go(u,p)}/></Field>
  <button className="btn w-full mt-3" disabled={busy} onClick={()=>go(u,p)}>{busy?'Ingresando…':'Ingresar'}</button></div></div>}
 
-const TABS=[['inicio','🏠 Inicio',1],['proformas','📄 Proformas',1],['ventas','🧾 Facturas',1],['productos','🔧 Productos',0],['inventario','📦 Inventario',0],['clientes','👥 Clientes',1],['caja','💵 Caja',1],['reportes','📊 Reportes',0],['sri','🏛 Comprobantes SRI',0],['config','⚙ Configuración',0],['usuarios','🔒 Usuarios',0]];
+const TABS=[['inicio','🏠 Inicio',1],['cotizaciones','📝 Cotizaciones',1],['proformas','📄 Proformas',1],['ventas','🧾 Facturas',1],['productos','🔧 Productos',0],['inventario','📦 Inventario',0],['clientes','👥 Clientes',1],['caja','💵 Caja',1],['reportes','📊 Reportes',0],['sri','🏛 Comprobantes SRI',0],['config','⚙ Configuración',0],['usuarios','🔒 Usuarios',0]];
 const sesion=u=>({...u,name:u.nombre,role:u.rol});
 function App(){
  const [db,setDbR]=useState(seed),[user,setUser]=useState(null),[tab,setTab]=useState('inicio'),[prev,setPrev]=useState(null),[menu,setMenu]=useState(false),[listo,setListo]=useState(false),[clave,setClave]=useState(false),[guardando,setGuardando]=useState('');
@@ -475,7 +493,7 @@ function App(){
  <button className="nav" onClick={()=>setClave(true)}>🔑 Cambiar contraseña</button>
  <button className="nav" onClick={salir}>↩ Salir</button></aside>
  <main className="flex-1 p-4" style={{minWidth:0}}><div className="np flex items-center gap-3 mb-3"><button className="btn g md:hidden" onClick={()=>setMenu(!menu)}>☰</button><h2 className="text-3xl">{tabs.find(t=>t[0]===tab)?.[1].replace(/^\S+\s/,'')}</h2>{guardando&&<span className="text-sm" style={{color:'#b7791f'}}>{guardando}</span>}</div>
- {tab==='inicio'&&<Home db={db} go={setTab} admin={admin}/>}{tab==='proformas'&&<Sales kind="proforma" {...p}/>}{tab==='ventas'&&<Sales kind="venta" {...p}/>}
+ {tab==='inicio'&&<Home db={db} go={setTab} admin={admin}/>}{tab==='cotizaciones'&&<Sales key="cot" kind="cotizacion" {...p}/>}{tab==='proformas'&&<Sales key="pf" kind="proforma" {...p}/>}{tab==='ventas'&&<Sales kind="venta" {...p}/>}
  {admin&&tab==='productos'&&<Products {...p}/>}{admin&&tab==='inventario'&&<Inventory {...p}/>}{tab==='clientes'&&<Clients {...p}/>}{tab==='caja'&&<Cash {...p}/>}
  {admin&&tab==='reportes'&&<Reports db={db}/>}{admin&&tab==='sri'&&<ComprobantesSri/>}{admin&&tab==='config'&&<Config {...p}/>}{admin&&tab==='usuarios'&&<Users/>}</main>
  {prev&&<Preview d={prev} cfg={db.config} close={()=>setPrev(null)}/>}{clave&&<CambiarClave close={()=>setClave(false)}/>}</div>}

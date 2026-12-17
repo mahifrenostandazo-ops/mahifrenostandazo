@@ -195,3 +195,16 @@ test('Excel de ventas: cierra por día, semana, mes y año y excluye anuladas', 
   assert.deepEqual(libro.worksheets.map((h) => h.name), ['Por día', 'Por semana', 'Por mes', 'Por año', 'Facturas', 'Proformas', 'Notas']);
   assert.equal(libro.getWorksheet('Facturas').rowCount, 5);
 });
+
+test('cotización A4: condiciones comerciales, numeración COT y una fila por producto', async () => {
+  const { generarDocumentoComercial } = require('../src/pdf/comercial');
+  const paginas = (pdf) => (pdf.toString('latin1').match(/\/Type \/Page\b/g) || []).length;
+  const opciones = { negocio: { name: 'Negocio', ruc: '1790012345001', validezCotizacion: '30' }, logo: null };
+  const doc = { id: 'c', num: 'COT-000001', date: '2026-12-16T15:00:00.000Z', disc: 0, status: 'activa', pay: 'Transferencia', entrega: '3 días', contacto: 'Jefe de compras', obs: 'Garantía 6 meses',
+    lines: [{ code: 'A1', name: 'Pastillas', qty: 2, price: 10, iva: '4' }] };
+  const pdf = await generarDocumentoComercial('cotizacion', doc, { name: 'Cliente', ci: '0102030405' }, null, opciones);
+  assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
+  assert.equal(paginas(pdf), 1);
+  const muchos = { ...doc, lines: Array.from({ length: 70 }, (_, i) => ({ code: `C${i}`, name: `Producto ${i}`, qty: 1, price: 1, iva: '4' })) };
+  assert.ok(paginas(await generarDocumentoComercial('cotizacion', muchos, null, null, opciones)) >= 2);
+});

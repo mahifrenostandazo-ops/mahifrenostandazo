@@ -1,6 +1,6 @@
 'use strict';
-// Documentos comerciales sin valor tributario (proforma y, después, cotización) en hoja A4.
-// Toman la proforma guardada en el servidor y la dibujan con el diseño común (a4.js).
+// Documentos comerciales sin valor tributario (proforma y cotización) en hoja A4.
+// Toman el documento guardado en el servidor y lo dibujan con el diseño común (a4.js).
 const { generarA4, datosNegocio, logoPorDefecto, num, f2 } = require('./a4');
 const { numeroALetras } = require('../sri/letras');
 const { TARIFAS_IVA } = require('../sri/catalogos');
@@ -20,6 +20,18 @@ const TIPOS = {
     pie: 'Proforma: documento informativo sin validez tributaria',
     claveValidez: 'validezProforma',
     claveNotas: 'notasProforma',
+  },
+  cotizacion: {
+    titulo: 'COTIZACIÓN',
+    color: '#334155',
+    etiquetaNumero: 'N.° de Cotización:',
+    observaciones: 'OBSERVACIONES Y CONDICIONES DE LA OFERTA',
+    leyenda: 'Los precios indicados están sujetos a la validez de la presente cotización.',
+    total: 'TOTAL COTIZADO',
+    firmas: ['Atentamente / Emisor', 'Aceptación / Cliente'],
+    pie: 'Cotización comercial: documento informativo sin validez tributaria',
+    claveValidez: 'validezCotizacion',
+    claveNotas: 'notasCotizacion',
   },
 };
 
@@ -78,6 +90,7 @@ async function generarDocumentoComercial(tipo, d, cliente, emisor, opciones = {}
   }
 
   const notas = [t.leyenda];
+  if (d.obs) notas.push(String(d.obs).slice(0, 800));
   if (negocio[t.claveNotas]) notas.push(String(negocio[t.claveNotas]));
   if (d.user) notas.push(`Atendido por: ${d.user}`);
 
@@ -102,12 +115,27 @@ async function generarDocumentoComercial(tipo, d, cliente, emisor, opciones = {}
       ['Moneda:', 'USD $'],
     ],
     banda: null,
-    cajas: [{ titulo: 'DATOS DEL CLIENTE', filas: [
-      ['Nombre:', cl.name || d.clientName],
-      ['RUC / C.I.:', cl.ci],
-      ['Dirección:', cl.addr],
-      ['Teléfono / Correo:', [cl.tel, cl.email].filter(Boolean).join('  |  ')],
-    ] }],
+    cajas: tipo === 'cotizacion'
+      ? [
+        { titulo: 'SOLICITADO POR / CLIENTE', filas: [
+          ['Nombre:', cl.name || d.clientName],
+          ['RUC / C.I.:', cl.ci],
+          ['Dirección:', cl.addr],
+          ['Teléfono / Correo:', [cl.tel, cl.email].filter(Boolean).join('  |  ')],
+          ...(d.contacto ? [['Solicitado por:', String(d.contacto).slice(0, 80)]] : []),
+        ] },
+        { titulo: 'CONDICIONES COMERCIALES', filas: [
+          ['Forma de pago:', String(d.pay || 'Contado').slice(0, 60)],
+          ['Tiempo de entrega:', String(d.entrega || 'Inmediata, según disponibilidad').slice(0, 60)],
+          ['Validez de la oferta:', `${dias} ${dias === 1 ? 'día' : 'días'}`],
+        ] },
+      ]
+      : [{ titulo: 'DATOS DEL CLIENTE', filas: [
+        ['Nombre:', cl.name || d.clientName],
+        ['RUC / C.I.:', cl.ci],
+        ['Dirección:', cl.addr],
+        ['Teléfono / Correo:', [cl.tel, cl.email].filter(Boolean).join('  |  ')],
+      ] }],
     detalles: calc.filas,
     observaciones: { titulo: t.observaciones, texto: notas.join('\n') },
     letras: numeroALetras(calc.total),
