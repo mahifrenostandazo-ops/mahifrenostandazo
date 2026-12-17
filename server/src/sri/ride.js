@@ -10,6 +10,10 @@ const { TARIFAS_IVA, FORMAS_PAGO } = require('./catalogos');
 const { f2 } = require('./factura');
 const { numeroALetras } = require('./letras');
 
+// Nombre que entiende el cliente para cada código de la tabla 24 que usa el sistema
+// (facturas anteriores a este cambio no guardaban el nombre elegido por el vendedor).
+const NOMBRE_PAGO = { '01': 'Efectivo', 16: 'Tarjeta de débito', 19: 'Tarjeta de crédito', 20: 'Transferencia' };
+
 const LOGO = path.join(__dirname, '..', '..', '..', 'public', 'logo.png');
 
 const AZUL = '#1e3a8a';
@@ -168,12 +172,11 @@ async function generarRide(c, opciones = {}) {
   cy = kv('Teléfono / Correo:', contactoCli, M + 10, cy, anchoCol);
   let ty = y;
   const formas = (d.pagos || []).map((p) => {
-    const nombre = FORMAS_PAGO[p.formaPago] || FORMAS_PAGO[Number(p.formaPago)] || p.formaPago;
+    const nombre = p.nombre || NOMBRE_PAGO[p.formaPago] || FORMAS_PAGO[p.formaPago] || FORMAS_PAGO[Number(p.formaPago)] || p.formaPago;
     return d.pagos.length > 1 ? `${nombre} ($${f2(p.total)})` : nombre;
   }).join('; ');
   const guia = Object.entries(info).find(([k]) => /gu[ií]a|orden/i.test(k));
   ty = kv('Forma de Pago:', formas, M + mitad + 10, ty, anchoCol);
-  ty = kv('Moneda:', 'USD $', M + mitad + 10, ty, anchoCol);
   ty = kv('Guía de Remisión / Orden:', guia ? guia[1] : '', M + mitad + 10, ty, anchoCol);
   ty = kv('Condición de Venta:', pagoCredito ? `Crédito (${pagoCredito.plazo} ${(pagoCredito.unidadTiempo || 'dias').replace('dias', 'días')})` : 'Contado', M + mitad + 10, ty, anchoCol);
   y = Math.max(cy, ty) + 5;

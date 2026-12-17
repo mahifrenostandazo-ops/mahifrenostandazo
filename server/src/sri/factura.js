@@ -90,7 +90,7 @@ function calcularFactura(entrada, { limiteConsumidorFinal = 50 } = {}) {
 
   let pagos = Array.isArray(entrada?.pagos) && entrada.pagos.length ? entrada.pagos : [{ formaPago: '01', total: importeTotal }];
   // Con una sola forma de pago sin valor, se asigna el total calculado por el servidor.
-  pagos = pagos.map((p) => ({ formaPago: String(p.formaPago).padStart(2, '0'), total: p.total == null && pagos.length === 1 ? importeTotal : r2(p.total), plazo: p.plazo, unidadTiempo: p.unidadTiempo }));
+  pagos = pagos.map((p) => ({ formaPago: String(p.formaPago).padStart(2, '0'), total: p.total == null && pagos.length === 1 ? importeTotal : r2(p.total), plazo: p.plazo, unidadTiempo: p.unidadTiempo, ...(limpio(p.nombre, 40) ? { nombre: limpio(p.nombre, 40) } : {}) }));
   for (const p of pagos) if (!FORMAS_PAGO[p.formaPago] && !FORMAS_PAGO[Number(p.formaPago)]) errores.push(`Forma de pago inválida: ${p.formaPago}`);
   if (Math.abs(r2(pagos.reduce((a, p) => a + p.total, 0)) - importeTotal) > 0.001) errores.push('La suma de las formas de pago no coincide con el total');
 

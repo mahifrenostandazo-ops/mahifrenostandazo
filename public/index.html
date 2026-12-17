@@ -99,6 +99,8 @@ function Preview({d,cfg,close}){const [fmt,setFmt]=useState(d.fe?'a4':'ticket');
  <button className="btn" onClick={imprimir}>🖨 Imprimir{d.fe&&fmt==='a4'?' factura A4':''}</button>{d.fe&&<AccionesFE fe={d.fe}/>}<button className="btn g" onClick={close}>Cerrar</button></div>
  {a4fe?<VistaRide id={d.fe.id} marco={marco}/>:<Receipt d={d} cfg={cfg} fmt={fmt}/>}</div></div>}
 
+const ICONO_PAGO={Efectivo:'💵',Transferencia:'🏦','Tarjeta de débito':'💳','Tarjeta de crédito':'💳'};
+const BotonesPago=({valor,onChange})=><div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:4}}>{Object.keys(PAGOS).map(k=><button type="button" key={k} className={'btn s'+(valor===k?'':' g')} style={{padding:'6px 10px'}} onClick={()=>onChange(k)}>{ICONO_PAGO[k]} {k}</button>)}</div>;
 const Field=({l,children})=><label className="block text-sm"><span style={{color:'var(--mu)'}}>{l}</span>{children}</label>;
 
 // Puntos de emisión configurados (el elegido se recuerda en este equipo).
@@ -116,7 +118,7 @@ async function facturar(db,doc,user,idem,puntoId){
  if(!idValida(cl.ci))throw new Error('La cédula/RUC del cliente "'+cl.name+'" no es válida. Corrígela en Clientes.');
  const entrada={comprador:{identificacion:cl.ci,razonSocial:cl.name,direccion:cl.addr,email:cl.email,telefono:cl.tel},
   items:doc.lines.map(l=>({codigo:l.code||'',descripcion:l.name,cantidad:l.qty,precioUnitario:l.price,descuento:r2(r2(l.qty*l.price)*(doc.disc||0)/100),ivaCodigo:l.iva||'4'})),
-  pagos:[{formaPago:PAGOS[doc.pay]||'01'}]};
+  pagos:[{formaPago:PAGOS[doc.pay]||'01',nombre:doc.pay}]};
  const c=await api('/comprobantes/facturas',{method:'POST',body:{entrada,puntoEmisionId:+puntoId,idempotencyKey:idem,refLocal:doc.id}});
  const d2={...doc,num:c.numero,total:c.importe_total,fe:{id:c.id,numero:c.numero,clave:c.clave_acceso,estado:c.estado}};
  return {db:sell(db,d2,user).db,doc:d2,c}}
@@ -165,7 +167,7 @@ function DocForm({kind,db,setDb,user,edit,done,log}){
  {!lines.length&&<tr><td colSpan="5" style={{color:'var(--mu)'}}>Busca un producto para empezar.</td></tr>}</tbody></table></div>
  <div className="grid md:grid-cols-3 gap-3 mt-3">
  <Field l="Descuento %"><input type="number" className="inp" value={disc} onChange={e=>setDisc(e.target.value)}/></Field>
- {kind==='venta'&&<Field l="Forma de pago"><select className="inp" value={pay} onChange={e=>setPay(e.target.value)}>{Object.keys(PAGOS).map(k=><option key={k}>{k}</option>)}</select></Field>}
+ {kind==='venta'&&<Field l="Forma de pago (sale en la factura)"><BotonesPago valor={pay} onChange={setPay}/></Field>}
  <div className="text-right">Subtotal {$(t.sub)} · Desc. -{$(t.dsc)} · IVA {$(t.tax)}<div className="hd text-3xl">{$(t.total)}</div></div></div>
  <div className="flex gap-2 mt-3"><button className="btn" disabled={busy} onClick={save}>{busy?'Firmando y enviando al SRI…':kind==='venta'?'Cobrar y emitir factura':'Guardar proforma'}</button><button className="btn g" onClick={()=>done(null)}>Cancelar</button></div></div>}
 
@@ -195,14 +197,19 @@ function Sales({kind,db,setDb,user,log,setPrev}){
   const cm={id:uid(),date:now(),type:'anulacion',desc:'Anulación '+d.num+': '+m,amt:-d.total,cash:d.pay==='Efectivo',user:user.name};
   const nd={...db,products,moves,docs:db.docs.map(x=>x.id===d.id?{...x,status:'anulada',reason:m}:x),cash:{...db.cash,movs:db.cash.open?[cm,...db.cash.movs]:db.cash.movs}};
   log(nd,'ANULÓ '+d.num+' — '+m);setDb(nd)};
- const [conv,setConv]=useState(null);
- const convert=async d=>{if(!db.cash.open)return alert('Abre la caja primero.');if(!confirm('¿Emitir factura electrónica a partir de la proforma '+d.num+'?'))return;
-  setConv(d.id);
-  try{const r=await facturar(db,{...d,id:uid(),type:'venta',date:now(),pay:'Efectivo',user:user.name,status:'activa',from:d.num},user,'conv-'+d.id,punto);
+ const [conv,setConv]=useState(null),[pedirPago,setPedirPago]=useState(null);
+ const convert=d=>{if(!db.cash.open)return alert('Abre la caja primero.');setPedirPago(d)};
+ const convertir=async(d,pay)=>{setPedirPago(null);setConv(d.id);
+  try{const r=await facturar(db,{...d,id:uid(),type:'venta',date:now(),pay,user:user.name,status:'activa',from:d.num},user,'conv-'+d.id,punto);
    const nd={...r.db,docs:[r.doc,...r.db.docs.map(x=>x.id===d.id?{...x,status:'convertida'}:x)]};log(nd,'Convirtió '+d.num+' en factura '+r.doc.num+' — '+r.c.estado);setDb(nd);avisoSri(r.c);setPrev(r.doc)}
   catch(e){alert(errMsg(e))}finally{setConv(null)}};
  if(mode==='form')return <DocForm {...{kind,db,setDb,user,log,edit}} done={d=>{setMode('list');setEdit(null);if(d&&kind==='venta')setPrev(d)}}/>;
- return <div><div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:300}} placeholder="Buscar por número o cliente" value={q} onChange={e=>setQ(e.target.value)}/><button className="btn" onClick={()=>{setEdit(null);setMode('form')}}>+ {kind==='venta'?'Nueva factura':'Nueva proforma'}</button></div>
+ return <div>{pedirPago&&<div className="ov"><div className="card" style={{maxWidth:420,width:'100%'}}>
+ <h3 className="text-lg mb-1">Emitir factura de la proforma {pedirPago.num}</h3>
+ <p className="text-sm mb-2" style={{color:'var(--mu)'}}>Total {$(pedirPago.total)} · {pedirPago.clientName}. Elige cómo pagó el cliente:</p>
+ <div className="grid gap-2">{Object.keys(PAGOS).map(k=><button key={k} className="btn" onClick={()=>convertir(pedirPago,k)}>{ICONO_PAGO[k]} {k}</button>)}
+ <button className="btn g" onClick={()=>setPedirPago(null)}>Cancelar</button></div></div></div>}
+ <div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:300}} placeholder="Buscar por número o cliente" value={q} onChange={e=>setQ(e.target.value)}/><button className="btn" onClick={()=>{setEdit(null);setMode('form')}}>+ {kind==='venta'?'Nueva factura':'Nueva proforma'}</button></div>
  <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Estado</th>{kind==='venta'&&<th>SRI</th>}<th></th></tr></thead><tbody>
  {list.map(d=>{const fe=feDe(d);return <tr key={d.id}><td>{d.num}</td><td>{dt(d.date)}</td><td>{d.clientName}</td><td>{$(d.total)}</td><td style={{color:d.status==='anulada'?'var(--ac)':'inherit'}}>{d.status}{d.reason&&` (${d.reason})`}</td>
  {kind==='venta'&&<td>{fe?<Estado e={fe.estado}/>:<span style={{color:'var(--mu)'}}>Nota interna (anterior)</span>}</td>}
