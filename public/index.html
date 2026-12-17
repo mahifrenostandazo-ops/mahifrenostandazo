@@ -404,14 +404,18 @@ function CambiarClave({close}){const [a,setA]=useState(''),[n,setN]=useState('')
 function Home({db,go}){
  const n=new Date();
  // Totales por día, mes y año (sin anuladas). Proformas: activas y convertidas en factura.
- const resumen=docs=>{const r={dia:[0,0],mes:[0,0],anio:[0,0]};docs.forEach(d=>{const x=new Date(d.date);if(x.getFullYear()!==n.getFullYear())return;
-  const sumar=k=>{r[k][0]=r2(r[k][0]+(+d.total||0));r[k][1]++};sumar('anio');if(x.getMonth()===n.getMonth()){sumar('mes');if(x.getDate()===n.getDate())sumar('dia')}});return r};
+ // La semana va de lunes a domingo.
+ const lunes=new Date(n.getFullYear(),n.getMonth(),n.getDate()-((n.getDay()+6)%7));
+ const resumen=docs=>{const r={dia:[0,0],semana:[0,0],mes:[0,0],anio:[0,0]};docs.forEach(d=>{const x=new Date(d.date);
+  const sumar=k=>{r[k][0]=r2(r[k][0]+(+d.total||0));r[k][1]++};
+  if(x>=lunes&&x<=n)sumar('semana');
+  if(x.getFullYear()!==n.getFullYear())return;sumar('anio');if(x.getMonth()===n.getMonth()){sumar('mes');if(x.getDate()===n.getDate())sumar('dia')}});return r};
  const pf=resumen(db.docs.filter(d=>d.type==='proforma'&&d.status!=='anulada'));
  const fa=resumen(db.docs.filter(d=>d.type==='venta'&&d.status!=='anulada'));
  const low=db.products.filter(p=>p.stock<=p.min);
  const Seccion=({titulo,color,r,unidad})=><div className="card mb-3" style={{borderLeft:'4px solid '+color}}>
   <h3 className="text-lg mb-2" style={{color}}>{titulo}</h3>
-  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[['Hoy','dia'],['Este mes','mes'],['Este año ('+n.getFullYear()+')','anio']].map(([l,k])=><div key={k} style={{background:'var(--bg)',borderRadius:8,padding:'10px 12px'}}>
+  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{[['Hoy','dia'],['Esta semana','semana'],['Este mes','mes'],['Este año ('+n.getFullYear()+')','anio']].map(([l,k])=><div key={k} style={{background:'var(--bg)',borderRadius:8,padding:'10px 12px'}}>
    <div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{$(r[k][0])}</div><div className="text-sm" style={{color:'var(--mu)'}}>{r[k][1]} {r[k][1]===1?unidad[0]:unidad[1]}</div></div>)}</div></div>;
  return <div>
  <Seccion titulo="📄 Total en proformas" color="#0d9488" r={pf} unidad={['proforma','proformas']}/>
