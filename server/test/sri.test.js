@@ -169,3 +169,29 @@ test('proforma A4: totales como la pantalla de ventas y varias hojas si hay much
   const muchos = { ...doc, lines: Array.from({ length: 70 }, (_, i) => ({ code: `C${i}`, name: `Producto ${i}`, qty: 1, price: 1, iva: '4' })) };
   assert.ok(paginas(await generarDocumentoComercial('proforma', muchos, null, null, opciones)) >= 2);
 });
+
+test('Excel de ventas: cierra por día, semana, mes y año y excluye anuladas', async () => {
+  const ExcelJS = require('exceljs');
+  const { generarExcelVentas, agrupar } = require('../src/reportes/excelVentas');
+  // Fechas en UTC; Ecuador es UTC-5. 2026-12-14 es lunes.
+  const docs = [
+    { id: '1', type: 'venta', num: 'F1', date: '2026-12-14T15:00:00Z', total: 11.5, tax: 1.5, dsc: 0, status: 'activa' },
+    { id: '2', type: 'venta', num: 'F2', date: '2026-12-15T02:00:00Z', total: 23, tax: 3, dsc: 0, status: 'activa' }, // 14/12 21:00 en Ecuador
+    { id: '3', type: 'venta', num: 'F3', date: '2026-12-13T15:00:00Z', total: 5, tax: 0, dsc: 0, status: 'activa' }, // domingo: semana anterior
+    { id: '4', type: 'venta', num: 'F4', date: '2026-12-14T16:00:00Z', total: 99, tax: 0, dsc: 0, status: 'anulada' },
+    { id: '5', type: 'proforma', num: 'PF-1', date: '2026-11-30T15:00:00Z', total: 40, tax: 0, dsc: 0, status: 'activa' },
+  ];
+  const dia = agrupar(docs, 'dia');
+  assert.deepEqual(dia.map((g) => [g.etiqueta, g.fa, g.faTotal]), [['14/12/2026', 2, 34.5], ['13/12/2026', 1, 5], ['30/11/2026', 0, 0]]);
+  const semana = agrupar(docs, 'semana');
+  assert.equal(semana[0].etiqueta, '14/12/2026 al 20/12/2026');
+  assert.equal(semana[0].faTotal, 34.5);
+  assert.equal(semana[1].etiqueta, '07/12/2026 al 13/12/2026');
+  const mes = agrupar(docs, 'mes');
+  assert.deepEqual(mes.map((g) => [g.etiqueta, g.faTotal, g.pfTotal]), [['Diciembre 2026', 39.5, 0], ['Noviembre 2026', 0, 40]]);
+  assert.equal(agrupar(docs, 'anio')[0].faSub, 35);
+  const libro = new ExcelJS.Workbook();
+  await libro.xlsx.load(await generarExcelVentas(docs));
+  assert.deepEqual(libro.worksheets.map((h) => h.name), ['Por día', 'Por semana', 'Por mes', 'Por año', 'Facturas', 'Proformas', 'Notas']);
+  assert.equal(libro.getWorksheet('Facturas').rowCount, 5);
+});

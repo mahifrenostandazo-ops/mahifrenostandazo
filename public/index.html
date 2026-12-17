@@ -401,7 +401,7 @@ function CambiarClave({close}){const [a,setA]=useState(''),[n,setN]=useState('')
  <Field l="Contraseña actual"><input type="password" className="inp" value={a} onChange={e=>setA(e.target.value)}/></Field><Field l="Nueva (mín. 8, letras y números)"><input type="password" autoComplete="new-password" className="inp" value={n} onChange={e=>setN(e.target.value)}/></Field><Field l="Repetir nueva"><input type="password" autoComplete="new-password" className="inp" value={n2} onChange={e=>setN2(e.target.value)}/></Field>
  <div className="flex gap-2 mt-3"><button className="btn" onClick={go}>Guardar</button><button className="btn g" onClick={close}>Cancelar</button></div></div></div>}
 
-function Home({db,go}){
+function Home({db,go,admin}){
  const n=new Date();
  // Totales por día, mes y año (sin anuladas). Proformas: activas y convertidas en factura.
  // La semana va de lunes a domingo.
@@ -418,6 +418,7 @@ function Home({db,go}){
   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{[['Hoy','dia'],['Esta semana','semana'],['Este mes','mes'],['Este año ('+n.getFullYear()+')','anio']].map(([l,k])=><div key={k} style={{background:'var(--bg)',borderRadius:8,padding:'10px 12px'}}>
    <div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{$(r[k][0])}</div><div className="text-sm" style={{color:'var(--mu)'}}>{r[k][1]} {r[k][1]===1?unidad[0]:unidad[1]}</div></div>)}</div></div>;
  return <div>
+ {admin&&<div className="flex justify-end mb-2"><button className="btn" title="Historial de ventas por día, semana, mes y año, con el detalle de facturas y proformas" onClick={()=>abrirArchivo('/reportes/ventas.xlsx','ventas-'+new Date().toLocaleDateString('en-CA')+'.xlsx')}>📊 Descargar Excel de ventas</button></div>}
  <Seccion titulo="📄 Total en proformas" color="#0d9488" r={pf} unidad={['proforma','proformas']}/>
  <Seccion titulo="🧾 Total de ventas en facturas" color="#3b82f6" r={fa} unidad={['factura','facturas']}/>
  <div className="grid grid-cols-2 gap-3 mb-3">{[['Saldo en caja',$(bal(db.cash))],['Stock bajo',low.length]].map(([l,x])=><div key={l} className="card"><div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{x}</div></div>)}</div>
@@ -466,7 +467,7 @@ function App(){
  <button className="nav" onClick={()=>setClave(true)}>🔑 Cambiar contraseña</button>
  <button className="nav" onClick={salir}>↩ Salir</button></aside>
  <main className="flex-1 p-4" style={{minWidth:0}}><div className="np flex items-center gap-3 mb-3"><button className="btn g md:hidden" onClick={()=>setMenu(!menu)}>☰</button><h2 className="text-3xl">{tabs.find(t=>t[0]===tab)?.[1].replace(/^\S+\s/,'')}</h2>{guardando&&<span className="text-sm" style={{color:'#b7791f'}}>{guardando}</span>}</div>
- {tab==='inicio'&&<Home db={db} go={setTab}/>}{tab==='proformas'&&<Sales kind="proforma" {...p}/>}{tab==='ventas'&&<Sales kind="venta" {...p}/>}
+ {tab==='inicio'&&<Home db={db} go={setTab} admin={admin}/>}{tab==='proformas'&&<Sales kind="proforma" {...p}/>}{tab==='ventas'&&<Sales kind="venta" {...p}/>}
  {admin&&tab==='productos'&&<Products {...p}/>}{admin&&tab==='inventario'&&<Inventory {...p}/>}{tab==='clientes'&&<Clients {...p}/>}{tab==='caja'&&<Cash {...p}/>}
  {admin&&tab==='reportes'&&<Reports db={db}/>}{admin&&tab==='sri'&&<ComprobantesSri/>}{admin&&tab==='config'&&<Config {...p}/>}{admin&&tab==='usuarios'&&<Users/>}</main>
  {prev&&<Preview d={prev} cfg={db.config} close={()=>setPrev(null)}/>}{clave&&<CambiarClave close={()=>setClave(false)}/>}</div>}
