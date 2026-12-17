@@ -82,14 +82,22 @@ function AccionesFE({fe}){
  const enviar=async()=>{const m=prompt('Correo del cliente (vacío = el registrado):','');if(m===null)return;try{await api('/comprobantes/'+fe.id+'/email',{method:'POST',body:m.trim()?{email:m.trim()}:{}});alert('Factura enviada por correo.')}catch(e){alert(errMsg(e))}};
  return <><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/ride')}>📄 RIDE (PDF)</button><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/xml',fe.clave+'.xml')}>⬇ XML</button>{fe.estado==='AUTORIZADO'&&<button className="btn g" onClick={enviar}>✉ Enviar por correo</button>}</>}
 
-function Preview({d,cfg,close}){const [fmt,setFmt]=useState(d.fe?'a4':'ticket');
+// Muestra el RIDE (PDF A4) de una factura electrónica dentro de la ventana.
+function VistaRide({id,marco}){const [u,setU]=useState(null);const [err,setErr]=useState('');
+ useEffect(()=>{let url;api('/comprobantes/'+id+'/ride').then(b=>{url=URL.createObjectURL(b);setU(url)}).catch(e=>setErr(errMsg(e)));return()=>{if(url)URL.revokeObjectURL(url)}},[id]);
+ if(err)return <div className="card" style={{color:'#f87171'}}>{err}</div>;
+ if(!u)return <div className="card">Generando la factura A4…</div>;
+ return <iframe ref={marco} src={u+'#navpanes=0&view=FitH'} title="Factura A4" style={{width:'100%',height:'78vh',border:0,background:'#fff',borderRadius:6}}/>}
+
+function Preview({d,cfg,close}){const [fmt,setFmt]=useState(d.fe?'a4':'ticket');const marco=useRef(null);
+ const a4fe=d.fe&&fmt==='a4';
  // Las facturas electrónicas en A4 se imprimen con el RIDE oficial (PDF tamaño A4).
- const imprimir=()=>{if(d.fe&&fmt==='a4')abrirArchivo('/comprobantes/'+d.fe.id+'/ride');else window.print()};
- return <div className="ov"><div style={{maxWidth:520,width:'100%'}}>
+ const imprimir=()=>{if(!a4fe)return window.print();try{marco.current.contentWindow.focus();marco.current.contentWindow.print()}catch{abrirArchivo('/comprobantes/'+d.fe.id+'/ride')}};
+ return <div className="ov"><div style={{maxWidth:a4fe?860:520,width:'100%'}}>
  <div className="np card" style={{display:'flex',gap:8,marginBottom:8,flexWrap:'wrap'}}>
  <select className="inp" style={{width:'auto'}} value={fmt} onChange={e=>setFmt(e.target.value)}><option value="ticket">Ticket 80 mm</option><option value="a4">A4</option></select>
  <button className="btn" onClick={imprimir}>🖨 Imprimir{d.fe&&fmt==='a4'?' factura A4':''}</button>{d.fe&&<AccionesFE fe={d.fe}/>}<button className="btn g" onClick={close}>Cerrar</button></div>
- <Receipt d={d} cfg={cfg} fmt={fmt}/></div></div>}
+ {a4fe?<VistaRide id={d.fe.id} marco={marco}/>:<Receipt d={d} cfg={cfg} fmt={fmt}/>}</div></div>}
 
 const Field=({l,children})=><label className="block text-sm"><span style={{color:'var(--mu)'}}>{l}</span>{children}</label>;
 
