@@ -401,18 +401,7 @@ function CambiarClave({close}){const [a,setA]=useState(''),[n,setN]=useState('')
  <Field l="Contraseña actual"><input type="password" className="inp" value={a} onChange={e=>setA(e.target.value)}/></Field><Field l="Nueva (mín. 8, letras y números)"><input type="password" autoComplete="new-password" className="inp" value={n} onChange={e=>setN(e.target.value)}/></Field><Field l="Repetir nueva"><input type="password" autoComplete="new-password" className="inp" value={n2} onChange={e=>setN2(e.target.value)}/></Field>
  <div className="flex gap-2 mt-3"><button className="btn" onClick={go}>Guardar</button><button className="btn g" onClick={close}>Cancelar</button></div></div></div>}
 
-// Descarga un .zip con el PDF y el XML de las facturas del período, en carpetas Año / Mes / Día.
-function ArchivoFacturas({close}){const [mes,setMes]=useState(new Date().toLocaleDateString('en-CA').slice(0,7));const [busy,setBusy]=useState('');
- const bajar=async(q,etq)=>{setBusy(etq);try{const b=await api('/reportes/facturas.zip?'+q);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='facturas-'+etq.replace(/\s+/g,'-').toLowerCase()+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}catch(e){alert(errMsg(e))}finally{setBusy('')}};
- return <div className="ov"><div className="card" style={{maxWidth:460,width:'100%'}}>
- <h3 className="text-lg mb-1">🗂 Descargar facturas</h3>
- <p className="text-sm mb-3" style={{color:'var(--mu)'}}>Un archivo .zip con el PDF A4 y el XML de cada factura, ordenados en carpetas Año → Mes → Día. Guárdalo en tu computadora o en una memoria USB.</p>
- <div className="grid grid-cols-2 gap-2 mb-3">{[['dia','Hoy'],['semana','Esta semana'],['mes','Este mes'],['anio','Este año']].map(([k,l])=><button key={k} className="btn" disabled={!!busy} onClick={()=>bajar('periodo='+k,l)}>{busy===l?'Preparando…':l}</button>)}</div>
- <div className="flex gap-2 items-end mb-3"><Field l="Otro mes"><input className="inp" type="month" value={mes} onChange={e=>setMes(e.target.value)}/></Field><button className="btn g" disabled={!!busy||!mes} onClick={()=>bajar('mes='+mes,'mes '+mes)}>{busy==='mes '+mes?'Preparando…':'Descargar mes'}</button></div>
- {busy&&<p className="text-sm mb-2" style={{color:'var(--mu)'}}>Preparando las facturas; si son muchas puede tardar un poco. No cierres esta ventana.</p>}
- <button className="btn g" disabled={!!busy} onClick={close}>Cerrar</button></div></div>}
-
-function Home({db,go,admin}){const [archivo,setArchivo]=useState(false);
+function Home({db,go,admin}){
  const n=new Date();
  // Totales por día, mes y año (sin anuladas). Proformas: activas y convertidas en factura.
  // La semana va de lunes a domingo.
@@ -429,9 +418,7 @@ function Home({db,go,admin}){const [archivo,setArchivo]=useState(false);
   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{[['Hoy','dia'],['Esta semana','semana'],['Este mes','mes'],['Este año ('+n.getFullYear()+')','anio']].map(([l,k])=><div key={k} style={{background:'var(--bg)',borderRadius:8,padding:'10px 12px'}}>
    <div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{$(r[k][0])}</div><div className="text-sm" style={{color:'var(--mu)'}}>{r[k][1]} {r[k][1]===1?unidad[0]:unidad[1]}</div></div>)}</div></div>;
  return <div>
- {admin&&<div className="flex justify-end gap-2 flex-wrap mb-2"><button className="btn" title="Historial de ventas por día, semana, mes y año, con el detalle de facturas y proformas" onClick={()=>abrirArchivo('/reportes/ventas.xlsx','ventas-'+new Date().toLocaleDateString('en-CA')+'.xlsx')}>📊 Descargar Excel de ventas</button>
-  <button className="btn" title="PDF y XML de cada factura, en carpetas Año / Mes / Día" onClick={()=>setArchivo(true)}>🗂 Descargar facturas (PDF y XML)</button></div>}
- {archivo&&<ArchivoFacturas close={()=>setArchivo(false)}/>}
+ {admin&&<div className="flex justify-end mb-2"><button className="btn" title="Historial de ventas por día, semana, mes y año, con el detalle de facturas y proformas" onClick={()=>abrirArchivo('/reportes/ventas.xlsx','ventas-'+new Date().toLocaleDateString('en-CA')+'.xlsx')}>📊 Descargar Excel de ventas</button></div>}
  <Seccion titulo="📄 Total en proformas" color="#0d9488" r={pf} unidad={['proforma','proformas']}/>
  <Seccion titulo="🧾 Total de ventas en facturas" color="#3b82f6" r={fa} unidad={['factura','facturas']}/>
  <div className="grid grid-cols-2 gap-3 mb-3">{[['Saldo en caja',$(bal(db.cash))],['Stock bajo',low.length]].map(([l,x])=><div key={l} className="card"><div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{x}</div></div>)}</div>

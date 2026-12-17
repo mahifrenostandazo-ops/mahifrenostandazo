@@ -6,7 +6,6 @@ const { requerirSesion, soloAdmin } = require('../auth');
 const { auditar } = require('../auditoria');
 const { generarDocumentoComercial, TIPOS } = require('../pdf/comercial');
 const { generarExcelVentas } = require('../reportes/excelVentas');
-const { rango, facturasDelRango, enviarZipFacturas } = require('../reportes/archivoFacturas');
 
 const r = express.Router();
 
@@ -42,23 +41,6 @@ r.get('/reportes/ventas.xlsx', requerirSesion, soloAdmin, async (req, res) => {
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="ventas-${hoy}.xlsx"`);
   res.send(xlsx);
-});
-
-// .zip con el PDF y el XML de las facturas del período, en carpetas Año / Mes / Día.
-r.get('/reportes/facturas.zip', requerirSesion, soloAdmin, async (req, res) => {
-  const per = rango({ periodo: String(req.query.periodo || ''), mes: req.query.mes ? String(req.query.mes) : '' });
-  if (!per) return res.status(400).json({ error: 'Período no válido' });
-  const ids = await facturasDelRango(per);
-  if (!ids.length) return res.status(404).json({ error: 'No hay facturas en ese período.' });
-  await auditar(req, 'ARCHIVO_FACTURAS', `${ids.length} facturas del ${per.desde} al ${per.hasta}`);
-  res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', `attachment; filename="facturas-${per.nombre}.zip"`);
-  try {
-    await enviarZipFacturas(ids, res);
-  } catch (e) {
-    console.error('Error al armar el archivo de facturas:', e);
-    res.destroy(e); // corta la descarga para que no quede un .zip incompleto como si estuviera bien
-  }
 });
 
 module.exports = r;

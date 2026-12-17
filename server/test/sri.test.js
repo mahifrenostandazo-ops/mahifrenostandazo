@@ -195,19 +195,3 @@ test('Excel de ventas: cierra por día, semana, mes y año y excluye anuladas', 
   assert.deepEqual(libro.worksheets.map((h) => h.name), ['Por día', 'Por semana', 'Por mes', 'Por año', 'Facturas', 'Proformas', 'Notas']);
   assert.equal(libro.getWorksheet('Facturas').rowCount, 5);
 });
-
-test('archivo de facturas: rangos de día, semana, mes, año y otro mes (hora de Ecuador)', () => {
-  const { rango } = require('../src/reportes/archivoFacturas');
-  const ahora = new Date('2026-12-17T03:00:00Z'); // 16/12/2026 22:00 en Ecuador (miércoles)
-  assert.deepEqual([rango({ periodo: 'dia' }, ahora).desde, rango({ periodo: 'dia' }, ahora).hasta], ['2026-12-16', '2026-12-16']);
-  const s = rango({ periodo: 'semana' }, ahora);
-  assert.deepEqual([s.desde, s.hasta], ['2026-12-14', '2026-12-20']);
-  const m = rango({ periodo: 'mes' }, ahora);
-  assert.deepEqual([m.desde, m.hasta], ['2026-12-01', '2026-12-31']);
-  const a = rango({ periodo: 'anio' }, ahora);
-  assert.deepEqual([a.desde, a.hasta], ['2026-01-01', '2026-12-31']);
-  const f = rango({ mes: '2028-02' });
-  assert.deepEqual([f.desde, f.hasta], ['2028-02-01', '2028-02-29']);
-  assert.equal(rango({ mes: '2026-13' }), null);
-  assert.equal(rango({ periodo: 'otro' }), null);
-});

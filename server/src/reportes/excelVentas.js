@@ -100,9 +100,6 @@ function hojaDetalle(libro, nombre, docs, tipo, estadosSri) {
   const cols = [
     { header: 'Fecha', key: 'fecha', width: 12 },
     { header: 'Hora', key: 'hora', width: 8 },
-    { header: 'Semana (lunes a domingo)', key: 'semana', width: 24 },
-    { header: 'Mes', key: 'mes', width: 15 },
-    { header: 'Año', key: 'anio', width: 7 },
     { header: 'Número', key: 'num', width: 20 },
     { header: 'Cliente', key: 'cliente', width: 34 },
   ];
@@ -121,11 +118,8 @@ function hojaDetalle(libro, nombre, docs, tipo, estadosSri) {
   const lista = docs.filter((d) => d.type === tipo).sort((a, b) => (a.date < b.date ? 1 : -1));
   for (const d of lista) {
     const l = local(d.date);
-    let semana = '';
-    if (l) { const lu = lunesDe(l); const dom = new Date(lu); dom.setUTCDate(dom.getUTCDate() + 6); semana = `${textoFecha(lu)} al ${textoFecha(dom)}`; }
     const fila = h.addRow({
       fecha: l ? textoFecha(l) : '', hora: l ? `${dd(l.getUTCHours())}:${dd(l.getUTCMinutes())}` : '',
-      semana, mes: l ? `${MESES[l.getUTCMonth()]} ${l.getUTCFullYear()}` : '', anio: l ? l.getUTCFullYear() : '',
       num: d.num, cliente: d.clientName, pago: d.pay, ...importes(d), estado: d.status || '',
       sri: d.fe ? (estadosSri.get(d.id) || d.fe.estado || '') : 'Nota interna', usuario: d.user || '',
     });
