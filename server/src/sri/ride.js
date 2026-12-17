@@ -238,33 +238,21 @@ async function generarRide(c, opciones = {}) {
     y += 22;
   };
   const altoFilaMin = 20;
-  // Completa con filas vacías hasta hasta, para que la tabla quede cuadrada.
-  const rellenar = (hasta) => {
-    doc.lineWidth(0.8).strokeColor(BORDE);
-    while (y + altoFilaMin <= hasta) { y += altoFilaMin; doc.moveTo(M, y).lineTo(X2, y).stroke(); }
-  };
+  // Una fila por producto: la tabla crece según la cantidad de productos (sin filas vacías).
   encabezadoTabla();
   (d.detalles || []).forEach((it, n) => {
     const valores = [String(n + 1), it.codigoPrincipal, it.descripcion, num(it.cantidad, 0), num(it.precioUnitario), f2(it.descuento), f2(it.precioTotalSinImpuesto)];
     fuente(false, 8.5);
     const h = Math.max(altoFilaMin, ...valores.map((v, i) => doc.heightOfString(String(v), { width: COLS[i].w - 10 }) + 10));
-    if (y + h > LIMITE) { rellenar(LIMITE); cerrarTramo(); continuacion(); encabezadoTabla(); }
+    if (y + h > LIMITE) { cerrarTramo(); continuacion(); encabezadoTabla(); }
     valores.forEach((v, i) => fuente(false, 8.5).text(String(v), xs[i] + 5, y + 5, { width: COLS[i].w - 10, align: COLS[i].a }));
     y += h;
     doc.lineWidth(0.8).strokeColor(BORDE).moveTo(M, y).lineTo(X2, y).stroke();
   });
-  // Filas vacías hasta el bloque de totales, para que la hoja quede cuadrada.
-  let destino = LIMITE - altoInferior;
-  if (y > destino) {
-    rellenar(LIMITE);
-    cerrarTramo();
-    continuacion();
-    destino = y;
-  } else {
-    rellenar(destino);
-    cerrarTramo();
-  }
-  y = Math.max(y, destino) + 12;
+  cerrarTramo();
+  // Los totales van justo debajo de la tabla; si no caben completos, pasan a la hoja siguiente.
+  if (y + 12 + altoInferior > LIMITE) continuacion();
+  y += 12;
 
   // ---------- Observaciones y totales ----------
   const yb = y;
