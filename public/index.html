@@ -402,10 +402,21 @@ function CambiarClave({close}){const [a,setA]=useState(''),[n,setN]=useState('')
  <div className="flex gap-2 mt-3"><button className="btn" onClick={go}>Guardar</button><button className="btn g" onClick={close}>Cancelar</button></div></div></div>}
 
 function Home({db,go}){
- const v=db.docs.filter(d=>d.type==='venta'&&d.status==='activa'),n=new Date();
- const day=v.filter(d=>dayKey(d.date)===n.toDateString()).reduce((a,d)=>a+d.total,0),mon=v.filter(d=>{const x=new Date(d.date);return x.getMonth()===n.getMonth()&&x.getFullYear()===n.getFullYear()}).reduce((a,d)=>a+d.total,0);
+ const n=new Date();
+ // Totales por día, mes y año (sin anuladas). Proformas: activas y convertidas en factura.
+ const resumen=docs=>{const r={dia:[0,0],mes:[0,0],anio:[0,0]};docs.forEach(d=>{const x=new Date(d.date);if(x.getFullYear()!==n.getFullYear())return;
+  const sumar=k=>{r[k][0]=r2(r[k][0]+(+d.total||0));r[k][1]++};sumar('anio');if(x.getMonth()===n.getMonth()){sumar('mes');if(x.getDate()===n.getDate())sumar('dia')}});return r};
+ const pf=resumen(db.docs.filter(d=>d.type==='proforma'&&d.status!=='anulada'));
+ const fa=resumen(db.docs.filter(d=>d.type==='venta'&&d.status!=='anulada'));
  const low=db.products.filter(p=>p.stock<=p.min);
- return <div><div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">{[['Ventas del día',$(day)],['Ventas del mes',$(mon)],['Saldo en caja',$(bal(db.cash))],['Stock bajo',low.length]].map(([l,x])=><div key={l} className="card"><div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{x}</div></div>)}</div>
+ const Seccion=({titulo,color,r,unidad})=><div className="card mb-3" style={{borderLeft:'4px solid '+color}}>
+  <h3 className="text-lg mb-2" style={{color}}>{titulo}</h3>
+  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[['Hoy','dia'],['Este mes','mes'],['Este año ('+n.getFullYear()+')','anio']].map(([l,k])=><div key={k} style={{background:'var(--bg)',borderRadius:8,padding:'10px 12px'}}>
+   <div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{$(r[k][0])}</div><div className="text-sm" style={{color:'var(--mu)'}}>{r[k][1]} {r[k][1]===1?unidad[0]:unidad[1]}</div></div>)}</div></div>;
+ return <div>
+ <Seccion titulo="📄 Total en proformas" color="#0d9488" r={pf} unidad={['proforma','proformas']}/>
+ <Seccion titulo="🧾 Total de ventas en facturas" color="#3b82f6" r={fa} unidad={['factura','facturas']}/>
+ <div className="grid grid-cols-2 gap-3 mb-3">{[['Saldo en caja',$(bal(db.cash))],['Stock bajo',low.length]].map(([l,x])=><div key={l} className="card"><div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{x}</div></div>)}</div>
  <div className="flex gap-2 flex-wrap mb-3">{[['ventas','Nueva venta'],['proformas','Nueva proforma'],['productos','Nuevo producto'],['caja','Caja']].map(([k,l])=><button key={k} className="btn" onClick={()=>go(k)}>{l}</button>)}</div>
  <div className="grid md:grid-cols-2 gap-3"><div className="card overflow-x-auto"><h3 className="text-lg">Últimas ventas</h3><table className="tb"><tbody>{db.docs.filter(d=>d.type==='venta').slice(0,6).map(d=><tr key={d.id}><td>{d.num}</td><td>{d.clientName}</td><td>{$(d.total)}</td><td>{d.status}</td></tr>)}</tbody></table></div>
  <div className="card"><h3 className="text-lg">Por agotarse</h3><table className="tb"><tbody>{low.map(p=><tr key={p.id}><td>{p.name}</td><td style={{color:'var(--ac)'}}>{p.stock} / mín. {p.min}</td></tr>)}{!low.length&&<tr><td>Todo el inventario está sobre el mínimo.</td></tr>}</tbody></table></div></div></div>}
