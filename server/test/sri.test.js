@@ -152,3 +152,20 @@ test('RIDE A4: una hoja con pocos productos y varias hojas con muchos', async ()
   const muchos = { ...base, detalles: Array.from({ length: 60 }, (_, i) => ({ ...base.detalles[0], descripcion: `Producto ${i} con una descripción bastante larga que ocupa varias líneas en la tabla del detalle` })) };
   assert.ok(paginas(await generarRide(comp(muchos), opciones)) >= 3);
 });
+
+test('proforma A4: totales como la pantalla de ventas y varias hojas si hay muchos productos', async () => {
+  const { generarDocumentoComercial, calcular } = require('../src/pdf/comercial');
+  const lineas = [{ code: 'A1', name: 'Pastillas', qty: 2, price: 10, iva: '4' }, { code: 'B2', name: 'Libro', qty: 1, price: 5, iva: '0' }];
+  const c = calcular(lineas, 10);
+  assert.equal(c.base, 22.5); // (20 + 5) - 10 %
+  assert.equal(c.dsc, 2.5);
+  assert.equal(c.total, 25.2); // 22.5 + IVA 15 % de 18
+  const paginas = (pdf) => (pdf.toString('latin1').match(/\/Type \/Page\b/g) || []).length;
+  const doc = { id: 'x', num: 'PF-0001', date: '2026-12-16T15:00:00.000Z', lines: lineas, disc: 10, user: 'Admin', status: 'activa' };
+  const opciones = { negocio: { name: 'Negocio', ruc: '1790012345001' }, logo: null };
+  const pdf = await generarDocumentoComercial('proforma', doc, { name: 'Cliente', ci: '0102030405' }, null, opciones);
+  assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
+  assert.equal(paginas(pdf), 1);
+  const muchos = { ...doc, lines: Array.from({ length: 70 }, (_, i) => ({ code: `C${i}`, name: `Producto ${i}`, qty: 1, price: 1, iva: '4' })) };
+  assert.ok(paginas(await generarDocumentoComercial('proforma', muchos, null, null, opciones)) >= 2);
+});

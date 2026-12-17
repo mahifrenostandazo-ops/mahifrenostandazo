@@ -82,22 +82,24 @@ function AccionesFE({fe}){
  const enviar=async()=>{const m=prompt('Correo del cliente (vacío = el registrado):','');if(m===null)return;try{await api('/comprobantes/'+fe.id+'/email',{method:'POST',body:m.trim()?{email:m.trim()}:{}});alert('Factura enviada por correo.')}catch(e){alert(errMsg(e))}};
  return <><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/ride')}>📄 RIDE (PDF)</button><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/xml',fe.clave+'.xml')}>⬇ XML</button>{fe.estado==='AUTORIZADO'&&<button className="btn g" onClick={enviar}>✉ Enviar por correo</button>}</>}
 
-// Muestra el RIDE (PDF A4) de una factura electrónica dentro de la ventana.
-function VistaRide({id,marco}){const [u,setU]=useState(null);const [err,setErr]=useState('');
- useEffect(()=>{let url;api('/comprobantes/'+id+'/ride').then(b=>{url=URL.createObjectURL(b);setU(url)}).catch(e=>setErr(errMsg(e)));return()=>{if(url)URL.revokeObjectURL(url)}},[id]);
+// Ruta del PDF A4 de un documento: RIDE de la factura electrónica o proforma.
+const rutaA4=d=>d.fe?'/comprobantes/'+d.fe.id+'/ride':d.type==='proforma'?'/documentos/proforma/'+d.id+'/pdf':null;
+// Muestra el PDF A4 dentro de la ventana.
+function VistaPdf({ruta,marco}){const [u,setU]=useState(null);const [err,setErr]=useState('');
+ useEffect(()=>{let url;api(ruta).then(b=>{url=URL.createObjectURL(b);setU(url)}).catch(e=>setErr(errMsg(e)));return()=>{if(url)URL.revokeObjectURL(url)}},[ruta]);
  if(err)return <div className="card" style={{color:'#f87171'}}>{err}</div>;
- if(!u)return <div className="card">Generando la factura A4…</div>;
- return <iframe ref={marco} src={u+'#navpanes=0&view=FitH'} title="Factura A4" style={{width:'100%',height:'78vh',border:0,background:'#fff',borderRadius:6}}/>}
+ if(!u)return <div className="card">Generando el documento A4…</div>;
+ return <iframe ref={marco} src={u+'#navpanes=0&view=FitH'} title="Documento A4" style={{width:'100%',height:'78vh',border:0,background:'#fff',borderRadius:6}}/>}
 
-function Preview({d,cfg,close}){const [fmt,setFmt]=useState(d.fe?'a4':'ticket');const marco=useRef(null);
- const a4fe=d.fe&&fmt==='a4';
- // Las facturas electrónicas en A4 se imprimen con el RIDE oficial (PDF tamaño A4).
- const imprimir=()=>{if(!a4fe)return window.print();try{marco.current.contentWindow.focus();marco.current.contentWindow.print()}catch{abrirArchivo('/comprobantes/'+d.fe.id+'/ride')}};
- return <div className="ov"><div style={{maxWidth:a4fe?860:520,width:'100%'}}>
+function Preview({d,cfg,close}){const ruta=rutaA4(d);const [fmt,setFmt]=useState(ruta?'a4':'ticket');const marco=useRef(null);
+ const enA4=ruta&&fmt==='a4';
+ // Factura y proforma en A4 se imprimen con su PDF tamaño A4.
+ const imprimir=()=>{if(!enA4)return window.print();try{marco.current.contentWindow.focus();marco.current.contentWindow.print()}catch{abrirArchivo(ruta)}};
+ return <div className="ov"><div style={{maxWidth:enA4?860:520,width:'100%'}}>
  <div className="np card" style={{display:'flex',gap:8,marginBottom:8,flexWrap:'wrap'}}>
  <select className="inp" style={{width:'auto'}} value={fmt} onChange={e=>setFmt(e.target.value)}><option value="ticket">Ticket 80 mm</option><option value="a4">A4</option></select>
- <button className="btn" onClick={imprimir}>🖨 Imprimir{d.fe&&fmt==='a4'?' factura A4':''}</button>{d.fe&&<AccionesFE fe={d.fe}/>}<button className="btn g" onClick={close}>Cerrar</button></div>
- {a4fe?<VistaRide id={d.fe.id} marco={marco}/>:<Receipt d={d} cfg={cfg} fmt={fmt}/>}</div></div>}
+ <button className="btn" onClick={imprimir}>🖨 Imprimir{enA4?(d.fe?' factura A4':' proforma A4'):''}</button>{d.fe&&<AccionesFE fe={d.fe}/>}{!d.fe&&ruta&&<button className="btn g" onClick={()=>abrirArchivo(ruta)}>📄 PDF</button>}<button className="btn g" onClick={close}>Cerrar</button></div>
+ {enA4?<VistaPdf ruta={ruta} marco={marco}/>:<Receipt d={d} cfg={cfg} fmt={fmt}/>}</div></div>}
 
 const ICONO_PAGO={Efectivo:'💵',Transferencia:'🏦','Tarjeta de débito':'💳','Tarjeta de crédito':'💳'};
 const BotonesPago=({valor,onChange})=><div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:4}}>{Object.keys(PAGOS).map(k=><button type="button" key={k} className={'btn s'+(valor===k?'':' g')} style={{padding:'6px 10px'}} onClick={()=>onChange(k)}>{ICONO_PAGO[k]} {k}</button>)}</div>;
@@ -306,7 +308,7 @@ function Config({db,setDb,log}){
  const save=()=>{const nd={...db,config:{...c}};log(nd,'Actualizó configuración');setDb(nd);alert('Configuración guardada')};
  const respaldo=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}));a.download='respaldo-mahifrenos-'+new Date().toISOString().slice(0,10)+'.json';a.click();auditar('Descargó respaldo de datos')};
  return <div><div className="grid md:grid-cols-2 gap-3"><div className="card"><h3 className="text-lg mb-2">Datos del negocio (tickets y proformas)</h3><div className="grid gap-2">
- {[['name','Nombre comercial'],['ruc','RUC (se muestra en tickets)'],['addr','Dirección'],['tel','Teléfono'],['email','Correo electrónico (sale en la factura A4)'],['foot','Mensaje al pie (también en observaciones de la factura)']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={c[k]||''} onChange={e=>setC({...c,[k]:e.target.value})}/></Field>)}
+ {[['name','Nombre comercial'],['ruc','RUC (se muestra en tickets)'],['addr','Dirección'],['tel','Teléfono'],['email','Correo electrónico (sale en la factura A4)'],['foot','Mensaje al pie (también en observaciones de la factura)'],['validezProforma','Validez de la proforma (días, por defecto 15)'],['notasProforma','Términos de la proforma (garantía, disponibilidad, datos bancarios…)']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={c[k]||''} onChange={e=>setC({...c,[k]:e.target.value})}/></Field>)}
  <p className="text-sm" style={{color:'var(--mu)'}}>El IVA ahora se define por producto (Productos → Tarifa de IVA).</p>
  <Field l="Logo de la empresa"><input type="file" accept="image/*" onChange={logo}/></Field>{c.logo&&<img src={c.logo} style={{maxHeight:70}}/>}
  <button className="btn" onClick={save}>Guardar configuración</button></div></div>

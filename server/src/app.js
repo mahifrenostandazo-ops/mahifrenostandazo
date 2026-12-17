@@ -46,6 +46,7 @@ function crearApp() {
   app.use(express.json({ limit: '5mb' }));
   app.get('/api/salud', (req, res) => res.json({ ok: true }));
   app.use('/api', require('./routes/base'));
+  app.use('/api', require('./routes/documentos'));
   app.use('/api', require('./routes/sri'));
   app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
   app.use(express.static(path.join(__dirname, '..', '..', 'public'), { index: 'index.html' }));
