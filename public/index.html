@@ -58,7 +58,7 @@ const PAGOS={Efectivo:'01',Transferencia:'20','Tarjeta de débito':'16','Tarjeta
 const ESTADOS={AUTORIZADO:['Autorizada','var(--ok)'],FIRMADO:['Firmada, por enviar','#b7791f'],RECIBIDA:['Recibida por el SRI','#b7791f'],EN_PROCESO:['En proceso en el SRI','#b7791f'],ERROR_ENVIO:['Pendiente (sin conexión)','#b7791f'],DEVUELTA:['Devuelta por el SRI','var(--ac)'],NO_AUTORIZADO:['No autorizada','var(--ac)']};
 const PEND=['FIRMADO','RECIBIDA','EN_PROCESO','ERROR_ENVIO'];
 const Estado=({e})=>{const [t,c]=ESTADOS[e]||[e||'—','inherit'];return <b style={{color:c}}>{t}</b>};
-const r2=n=>Math.round((+n+Number.EPSILON)*100)/100;
+const r2=n=>Math.round((+n+Number.EPSILON)*100)/100,r6=n=>Math.round((+n+Number.EPSILON)*1e6)/1e6;
 const idValida=ci=>{ci=String(ci||'').trim();if(ci==='9999999999999')return true;if(/^\d{10}$/.test(ci)||/^\d{13}$/.test(ci)){const p=+ci.slice(0,2);return (p>=1&&p<=24)||p===30}return /^[A-Za-z0-9-]{3,20}$/.test(ci)};
 const csvOut=(name,rows)=>{const t=rows.map(r=>r.map(c=>'"'+String(c??'').replace(/"/g,'""')+'"').join(',')).join('\n');try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download=name+'.csv';a.click()}catch(e){}try{navigator.clipboard.writeText(t)}catch(e){}alert('CSV generado (también copiado al portapapeles para pegar en Excel).')};
 // Mismo cálculo que el servidor: descuento e IVA por línea, IVA total agrupado por tarifa.
@@ -244,15 +244,34 @@ function Products({db,setDb,log}){
  const [q,setQ]=useState(''),[cat,setCat]=useState(''),[f,setF]=useState(null);
  const cats=[...new Set(db.products.map(p=>p.cat))];
  const list=db.products.filter(p=>(p.name+p.code).toLowerCase().includes(q.toLowerCase())&&(!cat||p.cat===cat));
- const save=()=>{if(!f.name)return alert('Nombre requerido');if(!(+f.price>=0))return alert('Precio de venta inválido');const p={...f,iva:f.iva||'4',cost:+f.cost||0,price:+f.price||0,stock:+f.stock||0,min:+f.min||0};
+ const save=()=>{if(!f.name)return alert('Nombre requerido');if(!(+f.price>=0)||f.price==='')return alert('Precio de venta inválido');if(f.margen!==''&&f.margen!=null&&!(+f.margen>=0))return alert('Porcentaje de ganancia inválido');
+  const {pvp,...resto}=f;const p={...resto,iva:f.iva||'4',cost:+f.cost||0,price:r6(+f.price||0),margen:f.margen===''||f.margen==null?null:+f.margen,stock:+f.stock||0,min:+f.min||0};
   const nd={...db,products:f.id?db.products.map(x=>x.id===f.id?p:x):[...db.products,{...p,id:uid()}]};log(nd,(f.id?'Editó':'Creó')+' producto '+p.name);setDb(nd);setF(null)};
  const del=p=>{if(!confirm('¿Eliminar '+p.name+'?'))return;const nd={...db,products:db.products.filter(x=>x.id!==p.id)};log(nd,'Eliminó producto '+p.name);setDb(nd)};
- const K=[['code','Código de barras'],['name','Nombre'],['cat','Categoría'],['cost','Precio compra'],['price','Precio venta'],['stock','Stock actual'],['min','Stock mínimo']];
- return <div><div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:260}} placeholder="Buscar" value={q} onChange={e=>setQ(e.target.value)}/><select className="inp" style={{maxWidth:180}} value={cat} onChange={e=>setCat(e.target.value)}><option value="">Todas las categorías</option>{cats.map(c=><option key={c}>{c}</option>)}</select><button className="btn" onClick={()=>setF({code:'',name:'',cat:'',cost:'',price:'',stock:'',min:'',iva:'4'})}>+ Nuevo producto</button></div>
- {f&&<div className="card mb-3"><div className="grid md:grid-cols-4 gap-2">{K.map(([k,l])=><Field key={k} l={l}><input className="inp" type={['cost','price','stock','min'].includes(k)?'number':'text'} value={f[k]} onChange={e=>setF({...f,[k]:e.target.value})}/></Field>)}
- <Field l="Tarifa de IVA (precio de venta sin IVA)"><select className="inp" value={f.iva||'4'} onChange={e=>setF({...f,iva:e.target.value})}>{Object.entries(IVA).map(([k,v])=><option key={k} value={k}>{v.n}</option>)}</select></Field></div><div className="flex gap-2 mt-3"><button className="btn" onClick={save}>Guardar producto</button><button className="btn g" onClick={()=>setF(null)}>Cancelar</button></div></div>}
- <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Compra</th><th>Venta</th><th>IVA</th><th>Stock</th><th></th></tr></thead><tbody>
- {list.map(p=><tr key={p.id}><td>{p.code}</td><td>{p.name}</td><td>{p.cat}</td><td>{$(p.cost)}</td><td>{$(p.price)}</td><td>{(IVA[p.iva||'4']||{}).n}</td><td style={{color:p.stock<=p.min?'var(--ac)':'inherit',fontWeight:600}}>{p.stock}</td><td className="whitespace-nowrap"><button className="btn g s" onClick={()=>setF(p)}>Editar</button> <button className="btn g s" onClick={()=>del(p)}>Eliminar</button></td></tr>)}</tbody></table></div></div>}
+ const K=[['code','Código de barras'],['name','Nombre'],['cat','Categoría'],['stock','Stock actual'],['min','Stock mínimo']];
+ // Precio compra + % de ganancia = precio sin IVA; + IVA de la tarifa = precio de venta final. Cualquiera se puede escribir y el resto se recalcula.
+ const tasa=p=>(IVA[p.iva||'4']?.t||0)/100;
+ const abrir=p=>{const c=+p.cost||0,pr=+p.price||0;setF({...p,cost:p.cost===''?'':String(c),price:p.price===''?'':String(pr),margen:p.margen!=null?String(p.margen):c>0&&pr>0?String(r2((pr/c-1)*100)):'',pvp:pr>0?r2(pr*(1+tasa(p))).toFixed(2):''})};
+ const cambiar=(k,v)=>{const g={...f,[k]:v},c=+g.cost||0,t=tasa(g);
+  if(k==='cost'||k==='margen'){if(c>0&&g.margen!==''&&+g.margen>=0){const pr=r6(c*(1+(+g.margen)/100));g.price=String(pr);g.pvp=r2(pr*(1+t)).toFixed(2)}
+   else if(k==='cost'&&c>0&&g.price!=='')g.margen=String(r2(((+g.price||0)/c-1)*100))}
+  else if(k==='price'){const pr=+v||0;g.pvp=v===''?'':r2(pr*(1+t)).toFixed(2);if(c>0&&v!=='')g.margen=String(r2((pr/c-1)*100))}
+  else if(k==='pvp'){const pr=v===''?0:r6((+v||0)/(1+t));g.price=v===''?'':String(pr);if(c>0&&v!=='')g.margen=String(r2((pr/c-1)*100))}
+  else if(k==='iva'){const pr=+g.price||0;if(g.price!=='')g.pvp=r2(pr*(1+t)).toFixed(2)}
+  setF(g)};
+ return <div><div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:260}} placeholder="Buscar" value={q} onChange={e=>setQ(e.target.value)}/><select className="inp" style={{maxWidth:180}} value={cat} onChange={e=>setCat(e.target.value)}><option value="">Todas las categorías</option>{cats.map(c=><option key={c}>{c}</option>)}</select><button className="btn" onClick={()=>abrir({code:'',name:'',cat:'',cost:'',price:'',margen:'',stock:'',min:'',iva:'4'})}>+ Nuevo producto</button></div>
+ {f&&<div className="card mb-3"><div className="grid md:grid-cols-5 gap-2">{K.map(([k,l])=><Field key={k} l={l}><input className="inp" type={['stock','min'].includes(k)?'number':'text'} value={f[k]} onChange={e=>setF({...f,[k]:e.target.value})}/></Field>)}</div>
+ <h4 className="mt-3 mb-1" style={{fontWeight:600}}>Precio</h4>
+ <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+  <Field l="Precio de compra"><input className="inp" type="number" step="0.01" min="0" value={f.cost} onChange={e=>cambiar('cost',e.target.value)}/></Field>
+  <Field l="% de ganancia"><input className="inp" type="number" step="1" min="0" placeholder="Ej. 60" value={f.margen??''} onChange={e=>cambiar('margen',e.target.value)}/></Field>
+  <Field l="Tarifa de IVA"><select className="inp" value={f.iva||'4'} onChange={e=>cambiar('iva',e.target.value)}>{Object.entries(IVA).map(([k,v])=><option key={k} value={k}>{v.n}</option>)}</select></Field>
+  <Field l="Precio sin IVA"><input className="inp" type="number" step="0.01" min="0" value={f.price} onChange={e=>cambiar('price',e.target.value)}/></Field>
+  <Field l="Precio de venta (con IVA)"><input className="inp" type="number" step="0.01" min="0" style={{fontWeight:700}} value={f.pvp??''} onChange={e=>cambiar('pvp',e.target.value)}/></Field></div>
+ <p className="text-sm mt-1" style={{color:'var(--mu)'}}>{+f.cost>0&&f.price!==''?<>Compra {$(f.cost)} + ganancia {f.margen||0}% = {$(f.price)} sin IVA · + {(IVA[f.iva||'4']||{}).n} ({$(r2((+f.price||0)*tasa(f)))}) = <b>{$(r2((+f.price||0)*(1+tasa(f))))}</b> precio de venta. Ganas {$(r2((+f.price||0)-(+f.cost||0)))} por unidad.</>:'Escribe el precio de compra y el % de ganancia: el precio de venta con IVA se calcula solo. También puedes escribir directamente el precio de venta y se calcula el %.'}</p>
+ <div className="flex gap-2 mt-3"><button className="btn" onClick={save}>Guardar producto</button><button className="btn g" onClick={()=>setF(null)}>Cancelar</button></div></div>}
+ <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Compra</th><th>Ganancia</th><th>Venta sin IVA</th><th>IVA</th><th>Venta con IVA</th><th>Stock</th><th></th></tr></thead><tbody>
+ {list.map(p=><tr key={p.id}><td>{p.code}</td><td>{p.name}</td><td>{p.cat}</td><td>{$(p.cost)}</td><td>{p.cost>0?r2((p.price/p.cost-1)*100)+'%':'—'}</td><td>{$(p.price)}</td><td>{(IVA[p.iva||'4']||{}).n}</td><td><b>{$(r2(p.price*(1+tasa(p))))}</b></td><td style={{color:p.stock<=p.min?'var(--ac)':'inherit',fontWeight:600}}>{p.stock}</td><td className="whitespace-nowrap"><button className="btn g s" onClick={()=>abrir(p)}>Editar</button> <button className="btn g s" onClick={()=>del(p)}>Eliminar</button></td></tr>)}</tbody></table></div></div>}
 
 function Inventory({db,setDb,user,log}){
  const [f,setF]=useState({pid:db.products[0]?.id||'',type:'Entrada',qty:'',note:''}),[low,setLow]=useState(false);
