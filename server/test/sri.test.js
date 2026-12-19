@@ -208,3 +208,23 @@ test('cotización A4: condiciones comerciales, numeración COT y una fila por pr
   const muchos = { ...doc, lines: Array.from({ length: 70 }, (_, i) => ({ code: `C${i}`, name: `Producto ${i}`, qty: 1, price: 1, iva: '4' })) };
   assert.ok(paginas(await generarDocumentoComercial('cotizacion', muchos, null, null, opciones)) >= 2);
 });
+
+test('Excel de ventas: las facturas del ambiente de pruebas no se suman', () => {
+  const { agrupar, esPrueba } = require('../src/reportes/excelVentas');
+  const base = { fechaEmision: '16/12/2026', codDoc: '01', ruc: '1790012345001', estab: '001', ptoEmi: '001', secuencial: 1 };
+  const clavePruebas = generarClaveAcceso({ ...base, ambiente: 1 });
+  const claveProduccion = generarClaveAcceso({ ...base, ambiente: 2 });
+  assert.equal(clavePruebas.charAt(23), '1');
+  assert.equal(claveProduccion.charAt(23), '2');
+  const fecha = '2026-12-16T15:00:00.000Z';
+  const docs = [
+    { type: 'venta', status: 'activa', date: fecha, total: 20.7, dsc: 0, tax: 2.7, fe: { clave: clavePruebas } },
+    { type: 'venta', status: 'activa', date: fecha, total: 11.5, dsc: 0, tax: 1.5, fe: { clave: claveProduccion } },
+    { type: 'venta', status: 'activa', date: fecha, total: 5, dsc: 0, tax: 0, fe: { clave: claveProduccion, ambiente: 1 } },
+    { type: 'venta', status: 'activa', date: fecha, total: 3, dsc: 0, tax: 0 },
+  ];
+  assert.deepEqual(docs.map(esPrueba), [true, false, true, false]);
+  const [dia] = agrupar(docs, 'dia');
+  assert.equal(dia.fa, 2);
+  assert.equal(dia.faTotal, 14.5);
+});

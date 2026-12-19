@@ -83,6 +83,11 @@ function AccionesFE({fe}){
  return <><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/ride')}>📄 RIDE (PDF)</button><button className="btn g" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/xml',fe.clave+'.xml')}>⬇ XML</button>{fe.estado==='AUTORIZADO'&&<button className="btn g" onClick={enviar}>✉ Enviar por correo</button>}</>}
 
 // Ruta del PDF A4 de un documento: RIDE de la factura electrónica, proforma o cotización.
+// Factura emitida en el ambiente de PRUEBAS del SRI (sin validez tributaria): dígito 24 de la clave de acceso = 1.
+const esPrueba=d=>!!(d&&d.fe)&&(d.fe.ambiente!=null?+d.fe.ambiente===1:String(d.fe.clave||'').charAt(23)==='1');
+// Movimiento de caja de una factura de prueba. Los nuevos llevan la marca; los anteriores se reconocen por el número.
+const movPrueba=(m,docs)=>m.prueba!=null?!!m.prueba:(m.type==='venta'||m.type==='anulacion')&&(docs||[]).some(d=>esPrueba(d)&&(m.desc.startsWith('Venta '+d.num+' ')||m.desc.startsWith('Anulación '+d.num+':')));
+const EtiquetaPrueba=()=><span title='Emitida en el ambiente de pruebas del SRI: no tiene validez tributaria y no se suma en los totales' style={{background:'#64748b',color:'#fff',borderRadius:4,padding:'0 6px',fontSize:11,fontWeight:700,marginLeft:6}}>PRUEBA</span>;
 const rutaA4=d=>d.fe?'/comprobantes/'+d.fe.id+'/ride':['proforma','cotizacion'].includes(d.type)?'/documentos/'+d.type+'/'+d.id+'/pdf':null;
 const NOMBRE_DOC={venta:'Venta',proforma:'Proforma',cotizacion:'Cotización'};
 // Numeración: PF-0001 (proformas), COT-000001 (cotizaciones, como en el boceto), NV-0001.
@@ -125,7 +130,7 @@ async function facturar(db,doc,user,idem,puntoId){
   items:doc.lines.map(l=>({codigo:l.code||'',descripcion:l.name,cantidad:l.qty,precioUnitario:l.price,descuento:r2(r2(l.qty*l.price)*(doc.disc||0)/100),ivaCodigo:l.iva||'4'})),
   pagos:[{formaPago:PAGOS[doc.pay]||'01',nombre:doc.pay}]};
  const c=await api('/comprobantes/facturas',{method:'POST',body:{entrada,puntoEmisionId:+puntoId,idempotencyKey:idem,refLocal:doc.id}});
- const d2={...doc,num:c.numero,total:c.importe_total,fe:{id:c.id,numero:c.numero,clave:c.clave_acceso,estado:c.estado}};
+ const d2={...doc,num:c.numero,total:c.importe_total,fe:{id:c.id,numero:c.numero,clave:c.clave_acceso,estado:c.estado,ambiente:c.ambiente}};
  return {db:sell(db,d2,user).db,doc:d2,c}}
 const avisoSri=c=>{if(c.estado==='AUTORIZADO')return;const m=(c.mensajes||[]).map(x=>'• '+x.mensaje+(x.informacionAdicional?' — '+x.informacionAdicional:'')).join('\n');
  alert(PEND.includes(c.estado)?'La factura '+c.numero+' quedó PENDIENTE de autorización ('+(ESTADOS[c.estado]||[c.estado])[0]+'). El sistema reintentará automáticamente; no la entregues como autorizada hasta que cambie a "Autorizada".':'El SRI NO autorizó la factura '+c.numero+':\n'+m+'\n\nUn administrador debe corregirla y reenviarla desde "Comprobantes SRI".')};
@@ -190,7 +195,7 @@ function sell(db,doc,user){
  for(const l of doc.lines){const p=db.products.find(x=>x.id===l.pid);if(!p||p.stock<l.qty)return{err:'Stock insuficiente: '+l.name}}
  let products=db.products,moves=[...db.moves];
  for(const l of doc.lines){products=products.map(p=>p.id===l.pid?{...p,stock:p.stock-l.qty}:p);const st=products.find(p=>p.id===l.pid).stock;moves.unshift({id:uid(),date:now(),pid:l.pid,name:l.name,type:'Venta '+doc.num,qty:-l.qty,stock:st,user:user.name})}
- const cm={id:uid(),date:now(),type:'venta',desc:'Venta '+doc.num+' ('+doc.pay+')',amt:doc.total,cash:doc.pay==='Efectivo',user:user.name};
+ const cm={id:uid(),date:now(),type:'venta',desc:'Venta '+doc.num+' ('+doc.pay+')',amt:doc.total,cash:doc.pay==='Efectivo',prueba:esPrueba(doc),user:user.name};
  return{db:{...db,products,moves,cash:{...db.cash,movs:[cm,...db.cash.movs]}}}}
 
 function Sales({kind,db,setDb,user,log,setPrev}){
@@ -209,7 +214,7 @@ function Sales({kind,db,setDb,user,log,setPrev}){
   const m=prompt('Motivo de anulación (obligatorio):');if(!m||!m.trim())return alert('El motivo es obligatorio.');
   let products=db.products,moves=[...db.moves];
   d.lines.forEach(l=>{products=products.map(p=>p.id===l.pid?{...p,stock:p.stock+l.qty}:p);moves.unshift({id:uid(),date:now(),pid:l.pid,name:l.name,type:'Anulación '+d.num,qty:l.qty,stock:products.find(p=>p.id===l.pid).stock,user:user.name})});
-  const cm={id:uid(),date:now(),type:'anulacion',desc:'Anulación '+d.num+': '+m,amt:-d.total,cash:d.pay==='Efectivo',user:user.name};
+  const cm={id:uid(),date:now(),type:'anulacion',desc:'Anulación '+d.num+': '+m,amt:-d.total,cash:d.pay==='Efectivo',prueba:esPrueba(d),user:user.name};
   const nd={...db,products,moves,docs:db.docs.map(x=>x.id===d.id?{...x,status:'anulada',reason:m}:x),cash:{...db.cash,movs:db.cash.open?[cm,...db.cash.movs]:db.cash.movs}};
   log(nd,'ANULÓ '+d.num+' — '+m);setDb(nd)};
  const [conv,setConv]=useState(null),[pedirPago,setPedirPago]=useState(null);
@@ -231,7 +236,7 @@ function Sales({kind,db,setDb,user,log,setPrev}){
  <div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:300}} placeholder="Buscar por número o cliente" value={q} onChange={e=>setQ(e.target.value)}/><button className="btn" onClick={()=>{setEdit(null);setMode('form')}}>+ {kind==='venta'?'Nueva factura':kind==='cotizacion'?'Nueva cotización':'Nueva proforma'}</button></div>
  <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Total</th><th>Estado</th>{kind==='venta'&&<th>SRI</th>}<th></th></tr></thead><tbody>
  {list.map(d=>{const fe=feDe(d);return <tr key={d.id}><td>{d.num}</td><td>{dt(d.date)}</td><td>{d.clientName}</td><td>{$(d.total)}</td><td style={{color:d.status==='anulada'?'var(--ac)':'inherit'}}>{d.status}{d.to&&` → ${d.to}`}{d.reason&&` (${d.reason})`}</td>
- {kind==='venta'&&<td>{fe?<Estado e={fe.estado}/>:<span style={{color:'var(--mu)'}}>Nota interna (anterior)</span>}</td>}
+ {kind==='venta'&&<td>{fe?<><Estado e={fe.estado}/>{esPrueba(d)&&<EtiquetaPrueba/>}</>:<span style={{color:'var(--mu)'}}>Nota interna (anterior)</span>}</td>}
  <td className="whitespace-nowrap"><button className="btn g s" onClick={()=>setPrev({...d,fe})}>Ver/Imprimir</button>{' '}
  {fe&&<button className="btn g s" onClick={()=>abrirArchivo('/comprobantes/'+fe.id+'/ride')}>RIDE</button>}{' '}
  {fe&&fe.estado!=='AUTORIZADO'&&<button className="btn g s" onClick={()=>reintentar(d)}>{PEND.includes(fe.estado)?'Consultar SRI':'Reenviar'}</button>}{' '}
@@ -406,19 +411,19 @@ function Clients({db,setDb,log}){
  <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Nombre</th><th>Cédula/RUC</th><th>Teléfono</th><th>Correo</th><th>Descuento</th><th></th></tr></thead><tbody>{lista.map(c=><tr key={c.id}><td>{c.name}</td><td>{c.ci}</td><td>{c.tel}</td><td>{c.email}</td><td>{c.freq?c.disc+'%':'—'}</td><td className="whitespace-nowrap"><button className="btn g s" onClick={()=>setHist(c)}>Historial</button> {c.id!=='c0'&&<button className="btn g s" onClick={()=>setF(c)}>Editar</button>}</td></tr>)}</tbody></table></div>
  {hist&&<div className="card mt-3"><div className="flex justify-between"><h3 className="text-lg">Compras de {hist.name}</h3><button className="btn g s" onClick={()=>setHist(null)}>Cerrar</button></div><table className="tb"><tbody>{db.docs.filter(d=>d.type==='venta'&&d.clientId===hist.id).map(d=><tr key={d.id}><td>{d.num}</td><td>{dt(d.date)}</td><td>{$(d.total)}</td><td>{d.status}</td></tr>)}</tbody></table></div>}</div>}
 
-const bal=c=>c.movs.filter(m=>m.cash).reduce((a,m)=>a+m.amt,0);
+const bal=(c,docs)=>c.movs.filter(m=>m.cash&&!movPrueba(m,docs)).reduce((a,m)=>a+m.amt,0);
 function Cash({db,setDb,user,log}){
  const c=db.cash,[amt,setAmt]=useState(''),[desc,setDesc]=useState('');
  const open=()=>{const a=+amt;if(!(a>=0)||amt==='')return alert('Monto inicial inválido');const nd={...db,cash:{open:true,openAmt:a,movs:[{id:uid(),date:now(),type:'apertura',desc:'Apertura de caja',amt:a,cash:true,user:user.name}]}};log(nd,'Abrió caja con '+$(a));setDb(nd);setAmt('')};
  const mov=type=>{const a=+amt;if(!(a>0)||!desc)return alert('Ingresa monto y descripción');const nd={...db,cash:{...c,movs:[{id:uid(),date:now(),type,desc,amt:type==='egreso'?-a:a,cash:true,user:user.name},...c.movs]}};log(nd,'Caja '+type+': '+desc+' '+$(a));setDb(nd);setAmt('');setDesc('')};
- const sum=t=>c.movs.filter(m=>m.type===t&&m.cash).reduce((a,m)=>a+m.amt,0);
- const close=()=>{const r={id:uid(),date:now(),user:user.name,apertura:c.openAmt,ventasEfectivo:sum('venta')+sum('anulacion'),ingresos:sum('ingreso'),egresos:-sum('egreso'),saldo:bal(c)};
+ const sum=t=>c.movs.filter(m=>m.type===t&&m.cash&&!movPrueba(m,db.docs)).reduce((a,m)=>a+m.amt,0);
+ const close=()=>{const r={id:uid(),date:now(),user:user.name,apertura:c.openAmt,ventasEfectivo:sum('venta')+sum('anulacion'),ingresos:sum('ingreso'),egresos:-sum('egreso'),saldo:bal(c,db.docs)};
   if(!confirm(`Cerrar caja\nVentas en efectivo: ${$(r.ventasEfectivo)}\nIngresos: ${$(r.ingresos)}\nEgresos: ${$(r.egresos)}\nSaldo final: ${$(r.saldo)}`))return;
   const nd={...db,closings:[r,...db.closings],cash:{...c,open:false}};log(nd,'Cerró caja. Saldo final '+$(r.saldo));setDb(nd)};
- return <div><div className="card mb-3"><div className="hd text-3xl">{$(bal(c))}</div><div style={{color:'var(--mu)'}}>Saldo disponible en efectivo · caja {c.open?'abierta':'cerrada'}</div>
+ return <div><div className="card mb-3"><div className="hd text-3xl">{$(bal(c,db.docs))}</div><div style={{color:'var(--mu)'}}>Saldo disponible en efectivo · caja {c.open?'abierta':'cerrada'}</div>
  <div className="flex gap-2 mt-3 flex-wrap items-end"><div style={{width:130}}><Field l={c.open?'Monto':'Monto inicial'}><input type="number" className="inp" value={amt} onChange={e=>setAmt(e.target.value)}/></Field></div>
  {c.open?<><div style={{flex:1,minWidth:160}}><Field l="Descripción"><input className="inp" value={desc} onChange={e=>setDesc(e.target.value)}/></Field></div><button className="btn" onClick={()=>mov('ingreso')}>+ Ingreso</button><button className="btn g" onClick={()=>mov('egreso')}>− Egreso</button><button className="btn g" onClick={close}>Cerrar caja</button></>:<button className="btn" onClick={open}>Abrir caja</button>}</div></div>
- <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Monto</th><th>Usuario</th></tr></thead><tbody>{c.movs.map(m=><tr key={m.id}><td>{dt(m.date)}</td><td>{m.type}</td><td>{m.desc}{!m.cash&&' (no efectivo)'}</td><td>{$(m.amt)}</td><td>{m.user}</td></tr>)}</tbody></table></div></div>}
+ <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th>Monto</th><th>Usuario</th></tr></thead><tbody>{c.movs.map(m=><tr key={m.id}><td>{dt(m.date)}</td><td>{m.type}</td><td>{m.desc}{!m.cash&&' (no efectivo)'}{movPrueba(m,db.docs)&&<EtiquetaPrueba/>}</td><td style={movPrueba(m,db.docs)?{color:'var(--mu)',textDecoration:'line-through'}:null}>{$(m.amt)}</td><td>{m.user}</td></tr>)}</tbody></table></div></div>}
 
 function Reports({db}){
  const [r,setR]=useState('hoy'),[a,setA]=useState(''),[b,setB]=useState('');
@@ -426,7 +431,7 @@ function Reports({db}){
   if(r==='semana'){from=new Date(+s-((n.getDay()+6)%7)*864e5);to=new Date(+from+7*864e5)}
   if(r==='mes'){from=new Date(n.getFullYear(),n.getMonth(),1);to=new Date(n.getFullYear(),n.getMonth()+1,1)}
   if(r==='custom'){from=a?new Date(a+'T00:00'):new Date(0);to=b?new Date(+new Date(b+'T00:00')+864e5):new Date(8e15)}return[from,to]},[r,a,b]);
- const v=db.docs.filter(d=>d.type==='venta'&&d.status==='activa'&&new Date(d.date)>=rng[0]&&new Date(d.date)<rng[1]);
+ const v=db.docs.filter(d=>d.type==='venta'&&d.status==='activa'&&!esPrueba(d)&&new Date(d.date)>=rng[0]&&new Date(d.date)<rng[1]);
  const tot=v.reduce((x,d)=>x+d.total,0),prof=v.reduce((x,d)=>x+d.base-d.lines.reduce((y,l)=>y+l.qty*l.cost,0),0);
  const top={},byc={};v.forEach(d=>{d.lines.forEach(l=>{top[l.name]=(top[l.name]||0)+l.qty});byc[d.clientName]=(byc[d.clientName]||0)+d.total});
  const topL=Object.entries(top).sort((x,y)=>y[1]-x[1]).slice(0,10),bycL=Object.entries(byc).sort((x,y)=>y[1]-x[1]);
@@ -558,7 +563,7 @@ function Home({db,go,admin}){
   if(x>=lunes&&x<=n)sumar('semana');
   if(x.getFullYear()!==n.getFullYear())return;sumar('anio');if(x.getMonth()===n.getMonth()){sumar('mes');if(x.getDate()===n.getDate())sumar('dia')}});return r};
  const pf=resumen(db.docs.filter(d=>d.type==='proforma'&&d.status!=='anulada'));
- const fa=resumen(db.docs.filter(d=>d.type==='venta'&&d.status!=='anulada'));
+ const fa=resumen(db.docs.filter(d=>d.type==='venta'&&d.status!=='anulada'&&!esPrueba(d)));
  const low=db.products.filter(p=>p.stock<=p.min);
  const Seccion=({titulo,color,r,unidad})=><div className="card mb-3" style={{borderLeft:'4px solid '+color}}>
   <h3 className="text-lg mb-2" style={{color}}>{titulo}</h3>
@@ -568,9 +573,9 @@ function Home({db,go,admin}){
  {admin&&<div className="flex items-center justify-between gap-2 flex-wrap mb-2"><ExcelAuto/><button className="btn" title="Historial de ventas por día, semana, mes y año, con el detalle de facturas y proformas" onClick={()=>abrirArchivo('/reportes/ventas.xlsx','ventas-'+new Date().toLocaleDateString('en-CA')+'.xlsx')}>📊 Descargar Excel de ventas</button></div>}
  <Seccion titulo="📄 Total en proformas" color="#0d9488" r={pf} unidad={['proforma','proformas']}/>
  <Seccion titulo="🧾 Total de ventas en facturas" color="#3b82f6" r={fa} unidad={['factura','facturas']}/>
- <div className="grid grid-cols-2 gap-3 mb-3">{[['Saldo en caja',$(bal(db.cash))],['Stock bajo',low.length]].map(([l,x])=><div key={l} className="card"><div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{x}</div></div>)}</div>
+ <div className="grid grid-cols-2 gap-3 mb-3">{[['Saldo en caja',$(bal(db.cash,db.docs))],['Stock bajo',low.length]].map(([l,x])=><div key={l} className="card"><div style={{color:'var(--mu)'}}>{l}</div><div className="hd text-3xl">{x}</div></div>)}</div>
  <div className="flex gap-2 flex-wrap mb-3">{[['ventas','Nueva venta'],['cotizaciones','Nueva cotización'],['proformas','Nueva proforma'],['productos','Nuevo producto'],['caja','Caja']].map(([k,l])=><button key={k} className="btn" onClick={()=>go(k)}>{l}</button>)}</div>
- <div className="grid md:grid-cols-2 gap-3"><div className="card overflow-x-auto"><h3 className="text-lg">Últimas ventas</h3><table className="tb"><tbody>{db.docs.filter(d=>d.type==='venta').slice(0,6).map(d=><tr key={d.id}><td>{d.num}</td><td>{d.clientName}</td><td>{$(d.total)}</td><td>{d.status}</td></tr>)}</tbody></table></div>
+ <div className="grid md:grid-cols-2 gap-3"><div className="card overflow-x-auto"><h3 className="text-lg">Últimas ventas</h3><table className="tb"><tbody>{db.docs.filter(d=>d.type==='venta').slice(0,6).map(d=><tr key={d.id}><td>{d.num}{esPrueba(d)&&<EtiquetaPrueba/>}</td><td>{d.clientName}</td><td>{$(d.total)}</td><td>{d.status}</td></tr>)}</tbody></table></div>
  <div className="card"><h3 className="text-lg">Por agotarse</h3><table className="tb"><tbody>{low.map(p=><tr key={p.id}><td>{p.name}</td><td style={{color:'var(--ac)'}}>{p.stock} / mín. {p.min}</td></tr>)}{!low.length&&<tr><td>Todo el inventario está sobre el mínimo.</td></tr>}</tbody></table></div></div></div>}
 
 function Login({db,onLogin}){

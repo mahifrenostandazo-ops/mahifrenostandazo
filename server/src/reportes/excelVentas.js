@@ -30,11 +30,19 @@ function importes(d) {
   return { subtotal: r2(total - iva), descuento: r2(d.dsc), iva, total };
 }
 
-// Agrupa los documentos (sin anulados) por período.
+// Factura emitida en el ambiente de PRUEBAS del SRI (sin validez tributaria). El ambiente es el dígito 24
+// de la clave de acceso (1 = pruebas, 2 = producción; ficha técnica, tabla 1).
+function esPrueba(d) {
+  if (!d || !d.fe) return false;
+  if (d.fe.ambiente != null) return Number(d.fe.ambiente) === 1;
+  return String(d.fe.clave || '').charAt(23) === '1';
+}
+
+// Agrupa los documentos (sin anulados ni facturas de prueba) por período.
 function agrupar(docs, periodo) {
   const grupos = new Map();
   for (const d of docs) {
-    if (d.status === 'anulada') continue;
+    if (d.status === 'anulada' || esPrueba(d)) continue;
     const l = local(d.date);
     if (!l) continue;
     let clave; let etiqueta; let orden;
@@ -121,9 +129,10 @@ function hojaDetalle(libro, nombre, docs, tipo, estadosSri) {
     const fila = h.addRow({
       fecha: l ? textoFecha(l) : '', hora: l ? `${dd(l.getUTCHours())}:${dd(l.getUTCMinutes())}` : '',
       num: d.num, cliente: d.clientName, pago: d.pay, ...importes(d), estado: d.status || '',
-      sri: d.fe ? (estadosSri.get(d.id) || d.fe.estado || '') : 'Nota interna', usuario: d.user || '',
+      sri: d.fe ? (estadosSri.get(d.id) || d.fe.estado || '') + (esPrueba(d) ? ' (PRUEBAS)' : '') : 'Nota interna', usuario: d.user || '',
     });
     if (d.status === 'anulada') fila.font = { color: { argb: 'FFB91C1C' }, strike: true };
+    else if (esPrueba(d)) fila.font = { color: { argb: 'FF94A3B8' }, italic: true };
   }
   if (!lista.length) h.addRow({ fecha: 'Sin registros' });
   h.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
@@ -150,6 +159,7 @@ async function generarExcelVentas(docs, estadosSri = new Map(), { negocio = '' }
   [
     'Excel de ventas generado el ' + textoFecha(local(new Date())) + '.',
     'Los resúmenes no incluyen documentos anulados; en las hojas de detalle aparecen tachados en rojo.',
+    'Las facturas emitidas en el ambiente de PRUEBAS del SRI no tienen validez tributaria: no se suman en los resúmenes y en la hoja Facturas aparecen en gris con (PRUEBAS).',
     'La semana va de lunes a domingo. Las fechas están en hora de Ecuador (UTC-5).',
     'Las proformas convertidas en factura cuentan como proforma emitida y también como factura.',
     'Este archivo es un apoyo de control interno; no reemplaza los comprobantes autorizados por el SRI.',
@@ -157,4 +167,4 @@ async function generarExcelVentas(docs, estadosSri = new Map(), { negocio = '' }
   return Buffer.from(await libro.xlsx.writeBuffer());
 }
 
-module.exports = { generarExcelVentas, agrupar };
+module.exports = { generarExcelVentas, agrupar, esPrueba };
