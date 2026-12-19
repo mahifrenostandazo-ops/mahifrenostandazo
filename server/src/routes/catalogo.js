@@ -8,7 +8,7 @@ const { auditar } = require('../auditoria');
 const { generarCatalogo } = require('../pdf/catalogo');
 
 const r = express.Router();
-const subida = multer({ storage: multer.memoryStorage(), limits: { fileSize: 600 * 1024, files: 1 } });
+const subida = multer({ storage: multer.memoryStorage(), limits: { fileSize: 3 * 1024 * 1024, files: 1 } });
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 // Solo JPEG o PNG reales (se revisan los primeros bytes, no solo el nombre).

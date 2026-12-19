@@ -240,11 +240,54 @@ function Sales({kind,db,setDb,user,log,setPrev}){
  {kind==='venta'&&d.status==='activa'&&<button className="btn s" onClick={()=>anular(d)}>{fe?'Registrar anulación':'Anular'}</button>}</td></tr>})}
  {!list.length&&<tr><td colSpan="7" style={{color:'var(--mu)'}}>Aún no hay registros.</td></tr>}</tbody></table></div></div>}
 
-// Reduce una foto a máx. 800 px y la convierte a JPG (fondo blanco) para que pese poco.
-const reducirImagen=file=>new Promise((ok,mal)=>{const u=URL.createObjectURL(file),img=new Image();
- img.onload=()=>{const k=Math.min(1,800/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
-  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);
-  c.toBlob(b=>b?ok(b):mal(new Error('imagen')),'image/jpeg',0.82)};img.onerror=()=>{URL.revokeObjectURL(u);mal(new Error('imagen'))};img.src=u});
+// ---- Foto del producto: acepta cualquier tamaño y la deja lista para el catálogo ----
+// 1) La reduce por pasos (sin pixelarse), 2) recorta el fondo sobrante alrededor del producto,
+// 3) la centra en un cuadro blanco de 1000×1000, 4) mejora un poco el contraste y la nitidez, 5) la guarda como JPG liviano.
+const LADO_FOTO=1000,MARGEN_FOTO=0.06,MAX_ANALISIS=1600;
+const lienzo=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c};
+const cargarImagen=file=>new Promise((ok,mal)=>{const u=URL.createObjectURL(file),img=new Image();
+ img.onload=()=>{URL.revokeObjectURL(u);img.naturalWidth?ok(img):mal(new Error('formato'))};img.onerror=()=>{URL.revokeObjectURL(u);mal(new Error('formato'))};img.src=u});
+// Dibuja (sx,sy,sw,sh) de src en un lienzo de w×h, bajando a la mitad cada vez para que quede nítida.
+function escalar(src,sx,sy,sw,sh,w,h){let c=src,x0=sx,y0=sy,cw=sw,ch=sh;w=Math.max(1,Math.round(w));h=Math.max(1,Math.round(h));
+ while(cw/2>=w&&ch/2>=h){const n=lienzo(cw/2,ch/2),g=n.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,n.width,n.height);g.imageSmoothingQuality='high';
+  g.drawImage(c,x0,y0,cw,ch,0,0,n.width,n.height);c=n;x0=0;y0=0;cw=n.width;ch=n.height}
+ const n=lienzo(w,h),g=n.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,w,h);g.imageSmoothingQuality='high';g.drawImage(c,x0,y0,cw,ch,0,0,w,h);return n}
+// Busca el producto: toma el color de las 4 esquinas como fondo y encuentra el recuadro de lo que no es fondo.
+function recorteProducto(c){const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,m=Math.max(2,Math.round(Math.min(w,h)*0.02));
+ const esquina=(x0,y0)=>{let r=0,g=0,b=0,n=0;for(let y=y0;y<y0+m;y++)for(let x=x0;x<x0+m;x++){const i=(y*w+x)*4;r+=d[i];g+=d[i+1];b+=d[i+2];n++}return[r/n,g/n,b/n]};
+ const es=[esquina(0,0),esquina(w-m,0),esquina(0,h-m),esquina(w-m,h-m)];
+ const dif=(a,b)=>Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])+Math.abs(a[2]-b[2]);
+ if(Math.max(...es.flatMap(a=>es.map(b=>dif(a,b))))>45)return null; // el fondo no es parejo (foto con paisaje): no se recorta
+ const f=[0,1,2].map(k=>es.reduce((s,a)=>s+a[k],0)/4);let x1=w,y1=h,x2=-1,y2=-1;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;if(Math.abs(d[i]-f[0])+Math.abs(d[i+1]-f[1])+Math.abs(d[i+2]-f[2])>40){if(x<x1)x1=x;if(x>x2)x2=x;if(y<y1)y1=y;if(y>y2)y2=y}}
+ if(x2<0)return null;const bw=x2-x1+1,bh=y2-y1+1;
+ if(bw<w*0.08||bh<h*0.08||bw*bh>w*h*0.96)return null;
+ const p=Math.round(Math.max(bw,bh)*0.02);x1=Math.max(0,x1-p);y1=Math.max(0,y1-p);x2=Math.min(w-1,x2+p);y2=Math.min(h-1,y2+p);
+ return{x:x1,y:y1,w:x2-x1+1,h:y2-y1+1,fondo:f}}
+// Contraste automático suave y nitidez (máscara de enfoque) solo sobre la zona de la foto.
+function mejorar(c,r,nitidez,fondo){const g=c.getContext('2d'),im=g.getImageData(r.x,r.y,r.w,r.h),d=im.data,W=r.w,H=r.h,hist=new Uint32Array(256);
+ // Fondo claro pero grisáceo o amarillento: se corrige el color para que el fondo quede blanco (balance de blancos).
+ if(fondo&&Math.min(...fondo)>150&&Math.min(...fondo)<252){const m=fondo.map(v=>255/v);for(let i=0;i<d.length;i+=4){d[i]=d[i]*m[0];d[i+1]=d[i+1]*m[1];d[i+2]=d[i+2]*m[2]}}
+ for(let i=0;i<d.length;i+=4)hist[(d[i]*299+d[i+1]*587+d[i+2]*114)/1000|0]++;
+ const tot=W*H;let lo=0,hi=255,acc=0;while(lo<255&&(acc+=hist[lo])<tot*0.005)lo++;acc=0;while(hi>0&&(acc+=hist[hi])<tot*0.005)hi--;
+ if(hi-lo>40&&hi-lo<235){const k=255/(hi-lo),lut=new Uint8ClampedArray(256);for(let v=0;v<256;v++)lut[v]=v+((v-lo)*k-v)*0.5;for(let i=0;i<d.length;i+=4){d[i]=lut[d[i]];d[i+1]=lut[d[i+1]];d[i+2]=lut[d[i+2]]}}
+ if(nitidez>0&&W>2&&H>2){const o=new Uint8ClampedArray(d);
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=(y*W+x)*4;for(let k=0;k<3;k++){const j=i+k;
+   const prom=(o[j-4*W-4]+o[j-4*W]+o[j-4*W+4]+o[j-4]+o[j]+o[j+4]+o[j+4*W-4]+o[j+4*W]+o[j+4*W+4])/9;d[j]=o[j]+(o[j]-prom)*nitidez}}}
+ g.putImageData(im,r.x,r.y)}
+const aBlob=(c,q)=>new Promise((ok,mal)=>c.toBlob(b=>b?ok(b):mal(new Error('imagen')),'image/jpeg',q));
+async function prepararFoto(file){const img=await cargarImagen(file);const W=img.naturalWidth,H=img.naturalHeight;
+ // Copia de trabajo (máx. 1600 px) para buscar el producto sin gastar memoria en fotos enormes.
+ const k=Math.min(1,MAX_ANALISIS/Math.max(W,H)),base=escalar(img,0,0,W,H,W*k,H*k);
+ const r=recorteProducto(base)||{x:0,y:0,w:base.width,h:base.height,fondo:null};
+ // Recorte en la foto original (más detalle) y ajuste dentro del cuadro con margen.
+ const ox=r.x/k,oy=r.y/k,ow=r.w/k,oh=r.h/k,util=LADO_FOTO*(1-2*MARGEN_FOTO);
+ const s=Math.min(util/ow,util/oh),dw=Math.round(ow*s),dh=Math.round(oh*s);
+ const pieza=escalar(img,ox,oy,ow,oh,dw,dh),c=lienzo(LADO_FOTO,LADO_FOTO),g=c.getContext('2d');
+ g.fillStyle='#fff';g.fillRect(0,0,LADO_FOTO,LADO_FOTO);const px=Math.round((LADO_FOTO-dw)/2),py=Math.round((LADO_FOTO-dh)/2);g.drawImage(pieza,px,py);
+ mejorar(c,{x:px,y:py,w:dw,h:dh},s>1.2?0.6:0.35,r.fondo);
+ let b=await aBlob(c,0.9);if(b.size>1200*1024)b=await aBlob(c,0.8);
+ return{blob:b,ancho:W,alto:H,recortada:r.w<base.width||r.h<base.height,ampliada:s>1.05}}
 // Foto del producto (se pide con la sesión y se guarda en memoria mientras la página está abierta).
 const cacheFotos=new Map();
 function FotoProducto({id,v,style}){const k=id+'@'+v;const [u,setU]=useState(cacheFotos.get(k)||null);
@@ -282,8 +325,8 @@ function Products({db,setDb,log}){
  const cats=[...new Set(db.products.map(p=>p.cat))];
  const list=db.products.filter(p=>(p.name+' '+p.code+' '+(p.oem||'')+' '+(p.codVenta||'')).toLowerCase().includes(q.toLowerCase())&&(!cat||p.cat===cat));
  const sigVenta=()=>'VTA-'+String(Math.max(0,...db.products.map(p=>+((/^VTA-(\d+)$/i.exec(p.codVenta||'')||[])[1])||0))+1).padStart(3,'0');
- const save=()=>{if(!f.name)return alert('Nombre requerido');const cv=String(f.codVenta||'').trim().toLowerCase();if(cv&&db.products.some(x=>x.id!==f.id&&String(x.codVenta||'').trim().toLowerCase()===cv))return alert('El código de venta '+f.codVenta+' ya lo tiene otro producto.');if(!(+f.price>=0)||f.price==='')return alert('Precio de venta inválido');if(f.margen!==''&&f.margen!=null&&!(+f.margen>=0))return alert('Porcentaje de ganancia inválido');
-  const {pvp,_foto,_vista,_quitar,...resto}=f;const id=f.id||uid();
+ const save=()=>{if(f._proc)return alert('Espera a que termine de acomodarse la foto.');if(!f.name)return alert('Nombre requerido');const cv=String(f.codVenta||'').trim().toLowerCase();if(cv&&db.products.some(x=>x.id!==f.id&&String(x.codVenta||'').trim().toLowerCase()===cv))return alert('El código de venta '+f.codVenta+' ya lo tiene otro producto.');if(!(+f.price>=0)||f.price==='')return alert('Precio de venta inválido');if(f.margen!==''&&f.margen!=null&&!(+f.margen>=0))return alert('Porcentaje de ganancia inválido');
+  const {pvp,_foto,_vista,_quitar,_proc,_info,...resto}=f;const id=f.id||uid();
   const p={...resto,id,iva:f.iva||'4',cost:+f.cost||0,price:r6(+f.price||0),margen:f.margen===''||f.margen==null?null:+f.margen,stock:+f.stock||0,min:+f.min||0,
    oem:String(f.oem||'').trim(),codVenta:String(f.codVenta||'').trim(),foto:_foto?Date.now():_quitar?null:(f.foto||null)};
   const nd={...db,products:f.id?db.products.map(x=>x.id===f.id?p:x):[...db.products,p]};log(nd,(f.id?'Editó':'Creó')+' producto '+p.name);setDb(nd);setF(null);
@@ -292,8 +335,13 @@ function Products({db,setDb,log}){
   else if(_quitar)api('/productos/'+id+'/foto',{method:'DELETE'}).catch(()=>{})};
  const del=p=>{if(!confirm('¿Eliminar '+p.name+'?'))return;const nd={...db,products:db.products.filter(x=>x.id!==p.id)};log(nd,'Eliminó producto '+p.name);setDb(nd);
   if(p.foto)api('/productos/'+p.id+'/foto',{method:'DELETE'}).catch(()=>{})};
- const elegirFoto=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;if(!/^image\//.test(file.type))return alert('Elige una imagen (JPG o PNG).');
-  try{const b=await reducirImagen(file);setF(x=>({...x,_foto:b,_vista:URL.createObjectURL(b),_quitar:false}))}catch{alert('No se pudo leer la imagen. Prueba con otra foto JPG o PNG.')}};
+ const elegirFoto=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;
+  if(file.type&&!/^image\//.test(file.type))return alert('Ese archivo no es una imagen. Elige una foto (JPG, PNG, WEBP…).');
+  setF(x=>({...x,_proc:true}));
+  try{const r=await prepararFoto(file);
+   setF(x=>({...x,_proc:false,_foto:r.blob,_vista:URL.createObjectURL(r.blob),_quitar:false,
+    _info:`Foto original de ${r.ancho}×${r.alto} px → acomodada en 1000×1000${r.recortada?', fondo sobrante recortado':''}${r.ampliada?'. Era pequeña: se amplió y se le dio nitidez; si se ve borrosa, sube una foto más grande':''}.`}))}
+  catch{setF(x=>({...x,_proc:false}));alert(/heic|heif/i.test(file.type+file.name)?'Esta foto está en formato HEIC (iPhone) y el navegador no la puede abrir. Envíala por WhatsApp o guárdala como JPG y vuelve a subirla.':'No se pudo abrir esta imagen. Prueba con otra foto (JPG, PNG o WEBP).')}};
  const K=[['codVenta','Código de venta (ej. VTA-001)'],['oem','Código original (OEM)'],['code','Código de barras'],['name','Nombre'],['cat','Categoría'],['stock','Stock actual'],['min','Stock mínimo']];
  // Precio compra + % de ganancia = precio sin IVA; + IVA de la tarifa = precio de venta final. Cualquiera se puede escribir y el resto se recalcula.
  const tasa=p=>(IVA[p.iva||'4']?.t||0)/100;
@@ -319,9 +367,9 @@ function Products({db,setDb,log}){
  <div className="flex items-center gap-3 flex-wrap">
   <div style={{width:110,height:90,borderRadius:8,background:'var(--bg)',border:'1px solid var(--bd)',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>
    {f._vista?<img src={f._vista} style={{maxWidth:'100%',maxHeight:'100%'}}/>:f.foto&&!f._quitar?<FotoProducto id={f.id} v={f.foto}/>:<span className="text-sm" style={{color:'var(--mu)'}}>Sin foto</span>}</div>
-  <label className="btn g" style={{cursor:'pointer'}}>📷 {f._vista||(f.foto&&!f._quitar)?'Cambiar foto':'Subir foto'}<input type="file" accept="image/jpeg,image/png" style={{display:'none'}} onChange={elegirFoto}/></label>
+  <label className="btn g" style={{cursor:'pointer'}}>📷 {f._vista||(f.foto&&!f._quitar)?'Cambiar foto':'Subir foto'}<input type="file" accept="image/*" style={{display:'none'}} disabled={f._proc} onChange={elegirFoto}/></label>
   {(f._vista||(f.foto&&!f._quitar))&&<button className="btn g" onClick={()=>setF({...f,_foto:null,_vista:null,_quitar:true})}>Quitar foto</button>}
-  <span className="text-sm" style={{color:'var(--mu)'}}>JPG o PNG; se reduce sola para que no pese.</span></div>
+  <span className="text-sm" style={{color:'var(--mu)'}}>{f._proc?'⏳ Acomodando la foto…':f._info||'Cualquier tamaño: la foto se recorta, se centra y se mejora sola.'}</span></div>
  <div className="flex gap-2 mt-3"><button className="btn" onClick={save}>Guardar producto</button><button className="btn g" onClick={()=>setF(null)}>Cancelar</button></div></div>}
  <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Código</th><th>Cód. venta</th><th>Cód. original</th><th>Producto</th><th>Categoría</th><th>Compra</th><th>Ganancia</th><th>Venta sin IVA</th><th>IVA</th><th>Venta con IVA</th><th>Stock</th><th></th></tr></thead><tbody>
  {list.map(p=><tr key={p.id}><td>{p.code}</td><td>{p.codVenta||'—'}</td><td>{p.oem||'—'}</td><td>{p.foto?'📷 ':''}{p.name}</td><td>{p.cat}</td><td>{$(p.cost)}</td><td>{p.cost>0?r2((p.price/p.cost-1)*100)+'%':'—'}</td><td>{$(p.price)}</td><td>{(IVA[p.iva||'4']||{}).n}</td><td><b>{$(r2(p.price*(1+tasa(p))))}</b></td><td style={{color:p.stock<=p.min?'var(--ac)':'inherit',fontWeight:600}}>{p.stock}</td><td className="whitespace-nowrap"><button className="btn g s" onClick={()=>abrir(p)}>Editar</button> <button className="btn g s" onClick={()=>del(p)}>Eliminar</button></td></tr>)}</tbody></table></div></div>}
@@ -347,7 +395,7 @@ function Clients({db,setDb,log}){
  const [f,setF]=useState(null),[hist,setHist]=useState(null),[q,setQ]=useState('');
  const lista=db.clients.filter(c=>(c.name+' '+c.ci).toLowerCase().includes(q.toLowerCase()));
  const sigVenta=()=>'VTA-'+String(Math.max(0,...db.products.map(p=>+((/^VTA-(\d+)$/i.exec(p.codVenta||'')||[])[1])||0))+1).padStart(3,'0');
- const save=()=>{if(!f.name)return alert('Nombre requerido');const cv=String(f.codVenta||'').trim().toLowerCase();if(cv&&db.products.some(x=>x.id!==f.id&&String(x.codVenta||'').trim().toLowerCase()===cv))return alert('El código de venta '+f.codVenta+' ya lo tiene otro producto.');if(!idValida(f.ci))return alert('Cédula (10 dígitos), RUC (13 dígitos) o pasaporte inválido');
+ const save=()=>{if(f._proc)return alert('Espera a que termine de acomodarse la foto.');if(!f.name)return alert('Nombre requerido');const cv=String(f.codVenta||'').trim().toLowerCase();if(cv&&db.products.some(x=>x.id!==f.id&&String(x.codVenta||'').trim().toLowerCase()===cv))return alert('El código de venta '+f.codVenta+' ya lo tiene otro producto.');if(!idValida(f.ci))return alert('Cédula (10 dígitos), RUC (13 dígitos) o pasaporte inválido');
   if(f.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email))return alert('Correo electrónico inválido');
   if(db.clients.some(x=>x.ci===f.ci.trim()&&x.id!==f.id))return alert('Ya existe un cliente con esa identificación');
   const c={...f,ci:f.ci.trim(),email:(f.email||'').trim(),disc:f.freq?+f.disc||0:0};const nd={...db,clients:f.id?db.clients.map(x=>x.id===f.id?c:x):[...db.clients,{...c,id:uid()}]};log(nd,(f.id?'Editó':'Creó')+' cliente '+c.name);setDb(nd);setF(null)};
