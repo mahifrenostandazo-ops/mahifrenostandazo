@@ -281,7 +281,8 @@ function Products({db,setDb,log}){
  const [q,setQ]=useState(''),[cat,setCat]=useState(''),[f,setF]=useState(null);
  const cats=[...new Set(db.products.map(p=>p.cat))];
  const list=db.products.filter(p=>(p.name+' '+p.code+' '+(p.oem||'')+' '+(p.codVenta||'')).toLowerCase().includes(q.toLowerCase())&&(!cat||p.cat===cat));
- const save=()=>{if(!f.name)return alert('Nombre requerido');if(!(+f.price>=0)||f.price==='')return alert('Precio de venta inválido');if(f.margen!==''&&f.margen!=null&&!(+f.margen>=0))return alert('Porcentaje de ganancia inválido');
+ const sigVenta=()=>'VTA-'+String(Math.max(0,...db.products.map(p=>+((/^VTA-(\d+)$/i.exec(p.codVenta||'')||[])[1])||0))+1).padStart(3,'0');
+ const save=()=>{if(!f.name)return alert('Nombre requerido');const cv=String(f.codVenta||'').trim().toLowerCase();if(cv&&db.products.some(x=>x.id!==f.id&&String(x.codVenta||'').trim().toLowerCase()===cv))return alert('El código de venta '+f.codVenta+' ya lo tiene otro producto.');if(!(+f.price>=0)||f.price==='')return alert('Precio de venta inválido');if(f.margen!==''&&f.margen!=null&&!(+f.margen>=0))return alert('Porcentaje de ganancia inválido');
   const {pvp,_foto,_vista,_quitar,...resto}=f;const id=f.id||uid();
   const p={...resto,id,iva:f.iva||'4',cost:+f.cost||0,price:r6(+f.price||0),margen:f.margen===''||f.margen==null?null:+f.margen,stock:+f.stock||0,min:+f.min||0,
    oem:String(f.oem||'').trim(),codVenta:String(f.codVenta||'').trim(),foto:_foto?Date.now():_quitar?null:(f.foto||null)};
@@ -304,7 +305,7 @@ function Products({db,setDb,log}){
   else if(k==='pvp'){const pr=v===''?0:r6((+v||0)/(1+t));g.price=v===''?'':String(pr);if(c>0&&v!=='')g.margen=String(r2((pr/c-1)*100))}
   else if(k==='iva'){const pr=+g.price||0;if(g.price!=='')g.pvp=r2(pr*(1+t)).toFixed(2)}
   setF(g)};
- return <div><div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:260}} placeholder="Buscar" value={q} onChange={e=>setQ(e.target.value)}/><select className="inp" style={{maxWidth:180}} value={cat} onChange={e=>setCat(e.target.value)}><option value="">Todas las categorías</option>{cats.map(c=><option key={c}>{c}</option>)}</select><button className="btn" onClick={()=>abrir({code:'',name:'',cat:'',cost:'',price:'',margen:'',stock:'',min:'',iva:'4'})}>+ Nuevo producto</button></div>
+ return <div><div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:260}} placeholder="Buscar" value={q} onChange={e=>setQ(e.target.value)}/><select className="inp" style={{maxWidth:180}} value={cat} onChange={e=>setCat(e.target.value)}><option value="">Todas las categorías</option>{cats.map(c=><option key={c}>{c}</option>)}</select><button className="btn" onClick={()=>abrir({codVenta:sigVenta(),code:'',name:'',cat:'',cost:'',price:'',margen:'',stock:'',min:'',iva:'4'})}>+ Nuevo producto</button></div>
  {f&&<div className="card mb-3"><div className="grid md:grid-cols-5 gap-2">{K.map(([k,l])=><Field key={k} l={l}><input className="inp" type={['stock','min'].includes(k)?'number':'text'} value={f[k]} onChange={e=>setF({...f,[k]:e.target.value})}/></Field>)}</div>
  <h4 className="mt-3 mb-1" style={{fontWeight:600}}>Precio</h4>
  <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
@@ -345,7 +346,8 @@ function Inventory({db,setDb,user,log}){
 function Clients({db,setDb,log}){
  const [f,setF]=useState(null),[hist,setHist]=useState(null),[q,setQ]=useState('');
  const lista=db.clients.filter(c=>(c.name+' '+c.ci).toLowerCase().includes(q.toLowerCase()));
- const save=()=>{if(!f.name)return alert('Nombre requerido');if(!idValida(f.ci))return alert('Cédula (10 dígitos), RUC (13 dígitos) o pasaporte inválido');
+ const sigVenta=()=>'VTA-'+String(Math.max(0,...db.products.map(p=>+((/^VTA-(\d+)$/i.exec(p.codVenta||'')||[])[1])||0))+1).padStart(3,'0');
+ const save=()=>{if(!f.name)return alert('Nombre requerido');const cv=String(f.codVenta||'').trim().toLowerCase();if(cv&&db.products.some(x=>x.id!==f.id&&String(x.codVenta||'').trim().toLowerCase()===cv))return alert('El código de venta '+f.codVenta+' ya lo tiene otro producto.');if(!idValida(f.ci))return alert('Cédula (10 dígitos), RUC (13 dígitos) o pasaporte inválido');
   if(f.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email))return alert('Correo electrónico inválido');
   if(db.clients.some(x=>x.ci===f.ci.trim()&&x.id!==f.id))return alert('Ya existe un cliente con esa identificación');
   const c={...f,ci:f.ci.trim(),email:(f.email||'').trim(),disc:f.freq?+f.disc||0:0};const nd={...db,clients:f.id?db.clients.map(x=>x.id===f.id?c:x):[...db.clients,{...c,id:uid()}]};log(nd,(f.id?'Editó':'Creó')+' cliente '+c.name);setDb(nd);setF(null)};
