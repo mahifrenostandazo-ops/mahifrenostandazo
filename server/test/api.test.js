@@ -189,3 +189,23 @@ test('Excel automático: guarda ventas.xlsx y la copia del día; avisa si el arc
     fs.rmSync(carpeta, { recursive: true, force: true });
   }
 });
+
+test('catálogo: foto del producto (solo JPG/PNG, solo admin) y PDF A4', async () => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  assert.equal((await request(app).put('/api/productos/px1/foto').set(auth(vendedor)).attach('foto', png, 'f.png')).status, 403);
+  assert.equal((await request(app).put('/api/productos/px1/foto').set(auth(admin)).attach('foto', Buffer.from('<svg/>'), 'f.png')).status, 400);
+  assert.equal((await request(app).put('/api/productos/..%2Fx/foto').set(auth(admin)).attach('foto', png, 'f.png')).status, 400);
+  assert.equal((await request(app).put('/api/productos/px1/foto').set(auth(admin)).attach('foto', png, 'f.png')).status, 200);
+  const g = await request(app).get('/api/productos/px1/foto').set(auth(vendedor));
+  assert.equal(g.status, 200);
+  assert.equal(g.headers['content-type'], 'image/png');
+  const estado = await request(app).get('/api/estado').set(auth(admin));
+  const datos = { ...(estado.body.data || {}), products: [{ id: 'px1', name: 'Pastillas', code: '7701', oem: 'OEM-1', codVenta: 'VTA-001', cat: 'FRENOS', price: 10, iva: '4', foto: 1 }] };
+  assert.equal((await request(app).put('/api/estado').set(auth(admin)).send({ data: datos, version: estado.body.version })).status, 200);
+  const pdf = await request(app).get('/api/catalogo.pdf').set(auth(vendedor)).buffer(true).parse((res, cb) => { const d = []; res.on('data', (c) => d.push(c)); res.on('end', () => cb(null, Buffer.concat(d))); });
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.body.subarray(0, 4).toString(), '%PDF');
+  assert.equal((await request(app).get('/api/catalogo.pdf?cat=NO-EXISTE').set(auth(admin))).status, 404);
+  assert.equal((await request(app).delete('/api/productos/px1/foto').set(auth(admin))).status, 200);
+  assert.equal((await request(app).get('/api/productos/px1/foto').set(auth(admin))).status, 404);
+});

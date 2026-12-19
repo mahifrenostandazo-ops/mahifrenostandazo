@@ -240,18 +240,63 @@ function Sales({kind,db,setDb,user,log,setPrev}){
  {kind==='venta'&&d.status==='activa'&&<button className="btn s" onClick={()=>anular(d)}>{fe?'Registrar anulación':'Anular'}</button>}</td></tr>})}
  {!list.length&&<tr><td colSpan="7" style={{color:'var(--mu)'}}>Aún no hay registros.</td></tr>}</tbody></table></div></div>}
 
+// Reduce una foto a máx. 800 px y la convierte a JPG (fondo blanco) para que pese poco.
+const reducirImagen=file=>new Promise((ok,mal)=>{const u=URL.createObjectURL(file),img=new Image();
+ img.onload=()=>{const k=Math.min(1,800/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);
+  c.toBlob(b=>b?ok(b):mal(new Error('imagen')),'image/jpeg',0.82)};img.onerror=()=>{URL.revokeObjectURL(u);mal(new Error('imagen'))};img.src=u});
+// Foto del producto (se pide con la sesión y se guarda en memoria mientras la página está abierta).
+const cacheFotos=new Map();
+function FotoProducto({id,v,style}){const k=id+'@'+v;const [u,setU]=useState(cacheFotos.get(k)||null);
+ useEffect(()=>{if(!v||cacheFotos.has(k)){setU(cacheFotos.get(k)||null);return}let vivo=true;
+  api('/productos/'+id+'/foto?v='+v).then(b=>{const url=URL.createObjectURL(b);cacheFotos.set(k,url);if(vivo)setU(url)}).catch(()=>{});return()=>{vivo=false}},[k]);
+ return u?<img src={u} alt="" style={{maxWidth:'100%',maxHeight:'100%',objectFit:'contain',...style}}/>:<span className="text-sm" style={{color:'#94a3b8'}}>Sin foto</span>}
+
+// Catálogo de productos con tarjetas (foto, nombre, códigos y precio con IVA) e impresión en A4.
+const PALETA_CAT=['#c9963a','#2f8f5b','#3b6ea5','#1e2f55'];
+const colorCat=c=>{let h=0;for(const ch of String(c||''))h=(h*31+ch.charCodeAt(0))>>>0;return PALETA_CAT[h%PALETA_CAT.length]};
+function Catalogo({db}){const [q,setQ]=useState(''),[cat,setCat]=useState(''),[pdf,setPdf]=useState(null);const marco=useRef(null);
+ const cats=[...new Set(db.products.map(p=>p.cat).filter(Boolean))];
+ const list=db.products.filter(p=>(!cat||p.cat===cat)&&(p.name+' '+p.code+' '+(p.oem||'')+' '+(p.codVenta||'')).toLowerCase().includes(q.toLowerCase()))
+  .sort((a,b)=>String(a.cat||'').localeCompare(String(b.cat||''))||String(a.name).localeCompare(String(b.name)));
+ const pvp=p=>r2((+p.price||0)*(1+(IVA[p.iva||'4']?.t||0)/100));
+ const abrirPdf=()=>{if(!list.length)return alert('No hay productos para el catálogo.');setPdf('/catalogo.pdf?'+new URLSearchParams({...(cat?{cat}:{}),...(q?{q}:{})}))};
+ const imprimir=()=>{try{marco.current.contentWindow.focus();marco.current.contentWindow.print()}catch{abrirArchivo(pdf)}};
+ return <div>{pdf&&<div className="ov"><div style={{maxWidth:860,width:'100%'}}><div className="np card" style={{display:'flex',gap:8,marginBottom:8,flexWrap:'wrap'}}>
+  <button className="btn" onClick={imprimir}>🖨 Imprimir catálogo A4</button><button className="btn g" onClick={()=>abrirArchivo(pdf)}>📄 PDF</button><button className="btn g" onClick={()=>setPdf(null)}>Cerrar</button></div>
+  <VistaPdf ruta={pdf} marco={marco}/></div></div>}
+ <div className="flex gap-2 mb-3 flex-wrap"><input className="inp" style={{maxWidth:260}} placeholder="Buscar por nombre o código" value={q} onChange={e=>setQ(e.target.value)}/>
+  <select className="inp" style={{maxWidth:200}} value={cat} onChange={e=>setCat(e.target.value)}><option value="">Todas las categorías</option>{cats.map(c=><option key={c}>{c}</option>)}</select>
+  <button className="btn" onClick={abrirPdf}>🖨 Imprimir catálogo A4 ({list.length})</button></div>
+ <div className="grid md:grid-cols-2 gap-3">{list.map(p=><div key={p.id} className="card" style={{display:'flex',gap:12,alignItems:'stretch'}}>
+  <div style={{width:120,minHeight:120,flexShrink:0,borderRadius:8,background:'#f3f6fa',border:'1px solid var(--bd)',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>{p.foto?<FotoProducto id={p.id} v={p.foto}/>:<span className="text-sm" style={{color:'#94a3b8'}}>Sin foto</span>}</div>
+  <div style={{minWidth:0,display:'flex',flexDirection:'column'}}>
+   <div className="text-sm" style={{color:'var(--mu)'}}>NOMBRE:</div><div className="hd text-lg" style={{textTransform:'uppercase',lineHeight:1.2}}>{p.name}</div>
+   <div className="text-sm mt-1" style={{color:'var(--mu)'}}>CÓD. ORIGINAL: {p.oem||'—'}</div>
+   <div className="text-sm mt-1" style={{color:'var(--mu)'}}>CÓD. VENTA: <span style={{background:colorCat(p.cat),color:'#fff',borderRadius:4,padding:'1px 8px',fontWeight:700}}>{p.codVenta||p.code||'—'}</span></div>
+   <div className="text-sm mt-auto pt-2" style={{color:'var(--mu)'}}>PRECIO:</div><div className="hd text-3xl" style={{color:'#1f8a4c'}}>{$(pvp(p))}</div></div></div>)}
+ {!list.length&&<div className="card" style={{color:'var(--mu)'}}>No hay productos. Agrégalos en Productos con su foto, código original y código de venta.</div>}</div></div>}
+
 function Products({db,setDb,log}){
  const [q,setQ]=useState(''),[cat,setCat]=useState(''),[f,setF]=useState(null);
  const cats=[...new Set(db.products.map(p=>p.cat))];
- const list=db.products.filter(p=>(p.name+p.code).toLowerCase().includes(q.toLowerCase())&&(!cat||p.cat===cat));
+ const list=db.products.filter(p=>(p.name+' '+p.code+' '+(p.oem||'')+' '+(p.codVenta||'')).toLowerCase().includes(q.toLowerCase())&&(!cat||p.cat===cat));
  const save=()=>{if(!f.name)return alert('Nombre requerido');if(!(+f.price>=0)||f.price==='')return alert('Precio de venta inválido');if(f.margen!==''&&f.margen!=null&&!(+f.margen>=0))return alert('Porcentaje de ganancia inválido');
-  const {pvp,...resto}=f;const p={...resto,iva:f.iva||'4',cost:+f.cost||0,price:r6(+f.price||0),margen:f.margen===''||f.margen==null?null:+f.margen,stock:+f.stock||0,min:+f.min||0};
-  const nd={...db,products:f.id?db.products.map(x=>x.id===f.id?p:x):[...db.products,{...p,id:uid()}]};log(nd,(f.id?'Editó':'Creó')+' producto '+p.name);setDb(nd);setF(null)};
- const del=p=>{if(!confirm('¿Eliminar '+p.name+'?'))return;const nd={...db,products:db.products.filter(x=>x.id!==p.id)};log(nd,'Eliminó producto '+p.name);setDb(nd)};
- const K=[['code','Código de barras'],['name','Nombre'],['cat','Categoría'],['stock','Stock actual'],['min','Stock mínimo']];
+  const {pvp,_foto,_vista,_quitar,...resto}=f;const id=f.id||uid();
+  const p={...resto,id,iva:f.iva||'4',cost:+f.cost||0,price:r6(+f.price||0),margen:f.margen===''||f.margen==null?null:+f.margen,stock:+f.stock||0,min:+f.min||0,
+   oem:String(f.oem||'').trim(),codVenta:String(f.codVenta||'').trim(),foto:_foto?Date.now():_quitar?null:(f.foto||null)};
+  const nd={...db,products:f.id?db.products.map(x=>x.id===f.id?p:x):[...db.products,p]};log(nd,(f.id?'Editó':'Creó')+' producto '+p.name);setDb(nd);setF(null);
+  // La foto se guarda aparte en el servidor (no viaja con cada venta).
+  if(_foto){const fd=new FormData();fd.append('foto',_foto,'foto.jpg');api('/productos/'+id+'/foto',{method:'PUT',body:fd}).catch(e=>alert('El producto se guardó, pero la foto no: '+errMsg(e)))}
+  else if(_quitar)api('/productos/'+id+'/foto',{method:'DELETE'}).catch(()=>{})};
+ const del=p=>{if(!confirm('¿Eliminar '+p.name+'?'))return;const nd={...db,products:db.products.filter(x=>x.id!==p.id)};log(nd,'Eliminó producto '+p.name);setDb(nd);
+  if(p.foto)api('/productos/'+p.id+'/foto',{method:'DELETE'}).catch(()=>{})};
+ const elegirFoto=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;if(!/^image\//.test(file.type))return alert('Elige una imagen (JPG o PNG).');
+  try{const b=await reducirImagen(file);setF(x=>({...x,_foto:b,_vista:URL.createObjectURL(b),_quitar:false}))}catch{alert('No se pudo leer la imagen. Prueba con otra foto JPG o PNG.')}};
+ const K=[['codVenta','Código de venta (ej. VTA-001)'],['oem','Código original (OEM)'],['code','Código de barras'],['name','Nombre'],['cat','Categoría'],['stock','Stock actual'],['min','Stock mínimo']];
  // Precio compra + % de ganancia = precio sin IVA; + IVA de la tarifa = precio de venta final. Cualquiera se puede escribir y el resto se recalcula.
  const tasa=p=>(IVA[p.iva||'4']?.t||0)/100;
- const abrir=p=>{const c=+p.cost||0,pr=+p.price||0;setF({...p,cost:p.cost===''?'':String(c),price:p.price===''?'':String(pr),margen:p.margen!=null?String(p.margen):c>0&&pr>0?String(r2((pr/c-1)*100)):'',pvp:pr>0?r2(pr*(1+tasa(p))).toFixed(2):''})};
+ const abrir=p=>{const c=+p.cost||0,pr=+p.price||0;setF({oem:'',codVenta:'',...p,cost:p.cost===''?'':String(c),price:p.price===''?'':String(pr),margen:p.margen!=null?String(p.margen):c>0&&pr>0?String(r2((pr/c-1)*100)):'',pvp:pr>0?r2(pr*(1+tasa(p))).toFixed(2):''})};
  const cambiar=(k,v)=>{const g={...f,[k]:v},c=+g.cost||0,t=tasa(g);
   if(k==='cost'||k==='margen'){if(c>0&&g.margen!==''&&+g.margen>=0){const pr=r6(c*(1+(+g.margen)/100));g.price=String(pr);g.pvp=r2(pr*(1+t)).toFixed(2)}
    else if(k==='cost'&&c>0&&g.price!=='')g.margen=String(r2(((+g.price||0)/c-1)*100))}
@@ -269,9 +314,16 @@ function Products({db,setDb,log}){
   <Field l="Precio sin IVA"><input className="inp" type="number" step="0.01" min="0" value={f.price} onChange={e=>cambiar('price',e.target.value)}/></Field>
   <Field l="Precio de venta (con IVA)"><input className="inp" type="number" step="0.01" min="0" style={{fontWeight:700}} value={f.pvp??''} onChange={e=>cambiar('pvp',e.target.value)}/></Field></div>
  <p className="text-sm mt-1" style={{color:'var(--mu)'}}>{+f.cost>0&&f.price!==''?<>Compra {$(f.cost)} + ganancia {f.margen||0}% = {$(f.price)} sin IVA · + {(IVA[f.iva||'4']||{}).n} ({$(r2((+f.price||0)*tasa(f)))}) = <b>{$(r2((+f.price||0)*(1+tasa(f))))}</b> precio de venta. Ganas {$(r2((+f.price||0)-(+f.cost||0)))} por unidad.</>:'Escribe el precio de compra y el % de ganancia: el precio de venta con IVA se calcula solo. También puedes escribir directamente el precio de venta y se calcula el %.'}</p>
+ <h4 className="mt-3 mb-1" style={{fontWeight:600}}>Foto para el catálogo</h4>
+ <div className="flex items-center gap-3 flex-wrap">
+  <div style={{width:110,height:90,borderRadius:8,background:'var(--bg)',border:'1px solid var(--bd)',display:'flex',alignItems:'center',justifyContent:'center',overflow:'hidden'}}>
+   {f._vista?<img src={f._vista} style={{maxWidth:'100%',maxHeight:'100%'}}/>:f.foto&&!f._quitar?<FotoProducto id={f.id} v={f.foto}/>:<span className="text-sm" style={{color:'var(--mu)'}}>Sin foto</span>}</div>
+  <label className="btn g" style={{cursor:'pointer'}}>📷 {f._vista||(f.foto&&!f._quitar)?'Cambiar foto':'Subir foto'}<input type="file" accept="image/jpeg,image/png" style={{display:'none'}} onChange={elegirFoto}/></label>
+  {(f._vista||(f.foto&&!f._quitar))&&<button className="btn g" onClick={()=>setF({...f,_foto:null,_vista:null,_quitar:true})}>Quitar foto</button>}
+  <span className="text-sm" style={{color:'var(--mu)'}}>JPG o PNG; se reduce sola para que no pese.</span></div>
  <div className="flex gap-2 mt-3"><button className="btn" onClick={save}>Guardar producto</button><button className="btn g" onClick={()=>setF(null)}>Cancelar</button></div></div>}
- <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th>Compra</th><th>Ganancia</th><th>Venta sin IVA</th><th>IVA</th><th>Venta con IVA</th><th>Stock</th><th></th></tr></thead><tbody>
- {list.map(p=><tr key={p.id}><td>{p.code}</td><td>{p.name}</td><td>{p.cat}</td><td>{$(p.cost)}</td><td>{p.cost>0?r2((p.price/p.cost-1)*100)+'%':'—'}</td><td>{$(p.price)}</td><td>{(IVA[p.iva||'4']||{}).n}</td><td><b>{$(r2(p.price*(1+tasa(p))))}</b></td><td style={{color:p.stock<=p.min?'var(--ac)':'inherit',fontWeight:600}}>{p.stock}</td><td className="whitespace-nowrap"><button className="btn g s" onClick={()=>abrir(p)}>Editar</button> <button className="btn g s" onClick={()=>del(p)}>Eliminar</button></td></tr>)}</tbody></table></div></div>}
+ <div className="card overflow-x-auto"><table className="tb"><thead><tr><th>Código</th><th>Cód. venta</th><th>Cód. original</th><th>Producto</th><th>Categoría</th><th>Compra</th><th>Ganancia</th><th>Venta sin IVA</th><th>IVA</th><th>Venta con IVA</th><th>Stock</th><th></th></tr></thead><tbody>
+ {list.map(p=><tr key={p.id}><td>{p.code}</td><td>{p.codVenta||'—'}</td><td>{p.oem||'—'}</td><td>{p.foto?'📷 ':''}{p.name}</td><td>{p.cat}</td><td>{$(p.cost)}</td><td>{p.cost>0?r2((p.price/p.cost-1)*100)+'%':'—'}</td><td>{$(p.price)}</td><td>{(IVA[p.iva||'4']||{}).n}</td><td><b>{$(r2(p.price*(1+tasa(p))))}</b></td><td style={{color:p.stock<=p.min?'var(--ac)':'inherit',fontWeight:600}}>{p.stock}</td><td className="whitespace-nowrap"><button className="btn g s" onClick={()=>abrir(p)}>Editar</button> <button className="btn g s" onClick={()=>del(p)}>Eliminar</button></td></tr>)}</tbody></table></div></div>}
 
 function Inventory({db,setDb,user,log}){
  const [f,setF]=useState({pid:db.products[0]?.id||'',type:'Entrada',qty:'',note:''}),[low,setLow]=useState(false);
@@ -345,7 +397,7 @@ function Config({db,setDb,log}){
  const save=()=>{const nd={...db,config:{...c}};log(nd,'Actualizó configuración');setDb(nd);alert('Configuración guardada')};
  const respaldo=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}));a.download='respaldo-mahifrenos-'+new Date().toISOString().slice(0,10)+'.json';a.click();auditar('Descargó respaldo de datos')};
  return <div><div className="grid md:grid-cols-2 gap-3"><div className="card"><h3 className="text-lg mb-2">Datos del negocio (tickets y proformas)</h3><div className="grid gap-2">
- {[['name','Nombre comercial'],['ruc','RUC (se muestra en tickets)'],['addr','Dirección'],['tel','Teléfono'],['email','Correo electrónico (sale en la factura A4)'],['foot','Mensaje al pie (también en observaciones de la factura)'],['validezProforma','Validez de la proforma (días, por defecto 15)'],['notasProforma','Términos de la proforma (garantía, disponibilidad, datos bancarios…)'],['validezCotizacion','Validez de la cotización (días, por defecto 15)'],['notasCotizacion','Condiciones de la cotización (garantía, forma de aceptación…)']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={c[k]||''} onChange={e=>setC({...c,[k]:e.target.value})}/></Field>)}
+ {[['name','Nombre comercial'],['ruc','RUC (se muestra en tickets)'],['addr','Dirección'],['tel','Teléfono'],['email','Correo electrónico (sale en la factura A4)'],['foot','Mensaje al pie (también en observaciones de la factura)'],['validezProforma','Validez de la proforma (días, por defecto 15)'],['notasProforma','Términos de la proforma (garantía, disponibilidad, datos bancarios…)'],['web','Página web (sale en el catálogo)'],['frasesCatalogo','Frases del pie del catálogo, separadas por coma (ej. Envíos a todo el país)'],['validezCotizacion','Validez de la cotización (días, por defecto 15)'],['notasCotizacion','Condiciones de la cotización (garantía, forma de aceptación…)']].map(([k,l])=><Field key={k} l={l}><input className="inp" value={c[k]||''} onChange={e=>setC({...c,[k]:e.target.value})}/></Field>)}
  <p className="text-sm" style={{color:'var(--mu)'}}>El IVA ahora se define por producto (Productos → Tarifa de IVA).</p>
  <Field l="Logo de la empresa"><input type="file" accept="image/*" onChange={logo}/></Field>{c.logo&&<img src={c.logo} style={{maxHeight:70}}/>}
  <button className="btn" onClick={save}>Guardar configuración</button></div></div>
@@ -480,7 +532,7 @@ function Login({db,onLogin}){
  <Field l="Contraseña"><input type="password" className="inp" value={p} onChange={e=>setP(e.target.value)} onKeyDown={e=>e.key==='Enter'&&go(u,p)}/></Field>
  <button className="btn w-full mt-3" disabled={busy} onClick={()=>go(u,p)}>{busy?'Ingresando…':'Ingresar'}</button></div></div>}
 
-const TABS=[['inicio','🏠 Inicio',1],['cotizaciones','📝 Cotizaciones',1],['proformas','📄 Proformas',1],['ventas','🧾 Facturas',1],['productos','🔧 Productos',0],['inventario','📦 Inventario',0],['clientes','👥 Clientes',1],['caja','💵 Caja',1],['reportes','📊 Reportes',0],['sri','🏛 Comprobantes SRI',0],['config','⚙ Configuración',0],['usuarios','🔒 Usuarios',0]];
+const TABS=[['inicio','🏠 Inicio',1],['cotizaciones','📝 Cotizaciones',1],['proformas','📄 Proformas',1],['ventas','🧾 Facturas',1],['productos','🔧 Productos',0],['catalogo','🗂 Catálogo',1],['inventario','📦 Inventario',0],['clientes','👥 Clientes',1],['caja','💵 Caja',1],['reportes','📊 Reportes',0],['sri','🏛 Comprobantes SRI',0],['config','⚙ Configuración',0],['usuarios','🔒 Usuarios',0]];
 const sesion=u=>({...u,name:u.nombre,role:u.rol});
 function App(){
  const [db,setDbR]=useState(seed),[user,setUser]=useState(null),[tab,setTab]=useState('inicio'),[prev,setPrev]=useState(null),[menu,setMenu]=useState(false),[listo,setListo]=useState(false),[clave,setClave]=useState(false),[guardando,setGuardando]=useState('');
@@ -513,7 +565,7 @@ function App(){
  <button className="nav" onClick={salir}>↩ Salir</button></aside>
  <main className="flex-1 p-4" style={{minWidth:0}}><div className="np flex items-center gap-3 mb-3"><button className="btn g md:hidden" onClick={()=>setMenu(!menu)}>☰</button><h2 className="text-3xl">{tabs.find(t=>t[0]===tab)?.[1].replace(/^\S+\s/,'')}</h2>{guardando&&<span className="text-sm" style={{color:'#b7791f'}}>{guardando}</span>}</div>
  {tab==='inicio'&&<Home db={db} go={setTab} admin={admin}/>}{tab==='cotizaciones'&&<Sales key="cot" kind="cotizacion" {...p}/>}{tab==='proformas'&&<Sales key="pf" kind="proforma" {...p}/>}{tab==='ventas'&&<Sales kind="venta" {...p}/>}
- {admin&&tab==='productos'&&<Products {...p}/>}{admin&&tab==='inventario'&&<Inventory {...p}/>}{tab==='clientes'&&<Clients {...p}/>}{tab==='caja'&&<Cash {...p}/>}
+ {admin&&tab==='productos'&&<Products {...p}/>}{tab==='catalogo'&&<Catalogo db={db}/>}{admin&&tab==='inventario'&&<Inventory {...p}/>}{tab==='clientes'&&<Clients {...p}/>}{tab==='caja'&&<Cash {...p}/>}
  {admin&&tab==='reportes'&&<Reports db={db}/>}{admin&&tab==='sri'&&<ComprobantesSri/>}{admin&&tab==='config'&&<Config {...p}/>}{admin&&tab==='usuarios'&&<Users/>}</main>
  {prev&&<Preview d={prev} cfg={db.config} close={()=>setPrev(null)}/>}{clave&&<CambiarClave close={()=>setClave(false)}/>}</div>}
 ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
